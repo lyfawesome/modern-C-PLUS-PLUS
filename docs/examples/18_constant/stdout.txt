@@ -1,0 +1,1 @@
+opened=24 left=5 boxes=1

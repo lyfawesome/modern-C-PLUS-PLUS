@@ -1,0 +1,2 @@
+total=7 average=2.33333
+repeated=3 listed=2

@@ -1,0 +1,4 @@
+12: 12 seats
+12 seats: invalid
+-1: invalid
+999999999999999999999: invalid

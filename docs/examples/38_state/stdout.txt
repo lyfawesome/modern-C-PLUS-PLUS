@@ -1,0 +1,5 @@
+moving
+blocked
+blocked
+moving
+waiting

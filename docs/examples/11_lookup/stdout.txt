@@ -1,0 +1,3 @@
+oak=2
+river=1
+ocean_found=0 keys=2

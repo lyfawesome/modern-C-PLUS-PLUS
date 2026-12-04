@@ -1,0 +1,2 @@
+arrive at 2
+delay 5 min

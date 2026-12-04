@@ -1,0 +1,31 @@
+site_name: '✝️小彭大典✝️ · 续写版'
+site_description: 保留原作者目录、正文和案例，直接在原章续写
+site_author: 小彭老师与原项目贡献者
+copyright: 原稿由小彭老师及原项目贡献者编写 · 本地非官方续写 · CC BY-NC-SA 4.0
+use_directory_urls: false
+theme:
+  name: mkdocs
+  locale: zh_CN
+  color_mode: auto
+  user_color_mode_toggle: true
+  highlightjs: false
+plugins:
+  - search
+markdown_extensions:
+  - extra
+  - sane_lists
+  - smarty
+  - codehilite:
+      css_class: codehilite
+      guess_lang: false
+  - pymdownx.arithmatex:
+      generic: true
+extra_css:
+  - extra.css
+  - styles/continuation.css
+  - styles/syntax.css
+  - vendor/katex/katex.min.css
+extra_javascript:
+  - vendor/katex/katex.min.js
+  - vendor/katex/auto-render.min.js
+  - scripts/formulas.js

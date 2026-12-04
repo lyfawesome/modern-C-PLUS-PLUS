@@ -1,0 +1,2 @@
+# Preserve the upstream Git blob hashes on every platform.
+continuation/original/** -text

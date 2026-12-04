@@ -1,0 +1,72 @@
+img {
+    max-width: 100%;
+}
+
+.book-icon {
+    height: 1.4em;
+    width: auto;
+    margin: 0;
+    border: 0;
+    vertical-align: text-bottom;
+}
+
+.codehilite, pre, .katex-display {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.codehilite {
+    margin-bottom: 1rem;
+    border-radius: .35rem;
+}
+
+.codehilite pre {
+    margin: 0;
+    padding: .7rem .85rem;
+    background: transparent;
+    tab-size: 4;
+    white-space: pre;
+}
+
+[role="main"] {
+    overflow-wrap: anywhere;
+}
+
+[role="main"] table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.footnote-backref {
+    display: inline-block;
+}
+
+.codehilite pre {
+    overflow-wrap: normal;
+}
+
+.run-case {
+    margin: .7rem 0 1.35rem;
+    padding: .45rem .7rem;
+    border: 1px solid var(--bs-border-color);
+    border-radius: .35rem;
+}
+
+.run-case summary {
+    cursor: pointer;
+    color: var(--bs-link-color);
+}
+
+.run-case[open] summary {
+    margin-bottom: .55rem;
+}
+
+.edition-note {
+    font-size: .91rem;
+}
+
+@media (max-width: 575px) {
+    h1 { font-size: 1.8rem; }
+    h2 { font-size: 1.45rem; }
+}
