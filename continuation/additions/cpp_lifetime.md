@@ -1,19 +1,161 @@
-<!-- after: ## 临时变量的生命周期是一行 -->
+<!-- end: ## 三大存储周期 -->
 
-两段程序都把最后得到的东西叫 `const std::string& s`。别只盯这个类型。第一段把局部引用直接绑在临时 `string` 上，临时对象随这个引用的作用域活着。第二段里，临时对象先绑给 `identity` 的引用形参。函数只是把这个引用交回来。原来的临时对象到了调用所在完整表达式末尾就销毁，跟它又起了几个名字无关。名字还叫 `s`，数据已经没有了。
+### 局部变量一定在右花括号那里死吗？
 
-同样的事也会出现在 `string_view`。实验的 `route_name(owner)` 取冒号前面的一段。把 `owner[0]` 改成 `'O'`，视图立刻读成 `Oak`。视图从哪里拿到的那份拷贝？没有拷贝。随后先用 `const std::string saved{name}` 把文字存一份，才能大方地给 `owner` 换成 `river:evening`，并且还读得出 `Oak`。倘若最后还打印旧 `name`，运行碰巧有字也不能当成正确。
+给本章第一段代码里的 `Class` 换个住处。
 
-<!-- lab: 12_views -->
+```cpp
+void func()
+{
+    static Class c;
+    puts("路过");
+}
 
-<!-- append -->
+int main()
+{
+    func();
+    func();
+    puts("收工");
+}
+```
 
-## 基类只负责说话，析构为什么也要 `virtual`？
+```text
+构造函数
+路过
+路过
+收工
+析构函数
+```
 
-程序有 `Welcome` 和 `Closed`，都放进 `std::vector<std::unique_ptr<Banner>>`。喊 `banner.text()`，当然会挑各自的 `override`。容器销毁时，每个智能指针还是通过 `Banner*` 去删除对象。这个接口既然允许那样删除，基类析构就应该公开且为虚函数。写 `virtual ~Banner() = default;`，让实际派生对象从自己的析构开始。两句台词印对了，只能验出 `text()` 选对了对象。析构得再检查一回。
+奇怪，同一个函数进来两遍，也从那个伟大的 `}` 出去两遍，他怎么只构造了一遍，出了函数还赖着不走？
 
-上文说定义析构要想起另外四个操作，这条提醒值得留着。是否真的都删，看成员和所有权。能把资源交给 `string`、`vector` 或合适的智能指针，常常连自己的析构都可以省。像 `Banner` 这样专为通过基类销毁而写默认析构，才需要先解决虚析构这件事。
+名字 `c` 的确只在 `func` 里面用得上，人家却是**静态存储周期**。这次构造函数第一次执行到这条声明时才调用，第二次直接用老的。把 `static` 擦掉，再看“构造、路过、析构”连演两遍。这个开关能不能随便加？比如这个对象负责加锁的话，原来函数一返回就开锁，现在打算锁到程序关门吗？
+
+> {{ icon.detail }} 前面挑了三种常见存储周期。还可以用 `thread_local` 让每个线程各有自己的对象，已构造的对象在线程正常退出时析构。另外把上文动态分配的例子念准一点，`p` 的类型是 `Class *`，`*p` 这个表达式指代的才是一个 `Class` 对象。指针自己离开作用域，不负责把指向的对象也带走。
+
+<!-- end: ## 析构函数的逆天大坑 -->
+
+不信邪的同学请把打印版 `Class` 复制一下。
+
+```cpp
+int main()
+{
+    Class a;
+    Class b = a;
+}
+```
+
+咦，也没写 `= delete`，怎么能编？运行一看，一句“构造函数”，两句“析构函数”。难道他把 `a` 析构了两遍？
+
+`b` 也构造了，只不过他走的是编译器提供的拷贝构造函数，没负责印字。这个类只会印字，倒也无妨。把他的工作换成关闭文件试试。
+
+```cpp
+struct File {
+    std::FILE *p;
+    ~File() { if (p) std::fclose(p); }
+};
+```
+
+`File b = a;` 默认逐成员拷贝，拷贝一个指针能给你再打开一次文件吗？等 `b` 先关完，`a` 再拿同一个失效的文件指针去关，出事了。这段只用来分析，别运行。写 `File b = std::move(a);` 就好了吗？自己声明了析构函数，编译器不会再自动帮你生成移动构造函数。这里能用 `const File &` 接收右值的拷贝构造函数照样能上场。即便对这个裸指针亲手写个默认移动，指针值还是照抄！
+
+上面连说两遍“必须删除”，当成接手一份陌生资源代码时先把门关上的办法，挺管用。语言上却完全可以允许移动，譬如移动时把原来那份置空；也可以允许拷贝，譬如给两份对象各自申请独立的资源。到底开放哪扇门，得看你能不能实现说好的语义。
+
+```cpp
+using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
+
+File open()
+{
+    return File{std::fopen("hello.txt", "r"), std::fclose};
+}
+```
+
+这一版用 `<cstdio>` 和 `<memory>` 就够了。`auto a = open();` 先查 `if (!a)`，没打开就报错。成功后，`auto b = a;` 不让编，`auto b = std::move(a);` 才行，移完 `a` 为空，关文件的差事归 `b`。资源本身交给会做这件事的成员或者现成类型管理，连析构函数都用不着你写，这叫 Rule of Zero。可参看 [C++ Core Guidelines 的 C.20、C.21](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-zero)。
+
+<!-- end: ## 虚类的析构函数必须是虚的 -->
+
+```cpp
+struct Base {
+    virtual void hello() { puts("Base"); }
+    ~Base() { puts("~Base"); }
+};
+
+struct Derived : Base {
+    void hello() override { puts("Derived"); }
+    ~Derived() { puts("~Derived"); }
+};
+```
+
+先写个完全没问题的版本。
+
+```cpp
+int main()
+{
+    Derived d;
+    Base &b = d;
+    b.hello();
+}
+```
+
+依次印 `Derived`、`~Derived`、`~Base`。`b.hello()` 要靠虚函数找到派生类，销毁 `d` 可没这个困难。创建他时写的就是 `Derived d;`，出了作用域直接从 `~Derived` 做起，做完派生类的部分再收拾基类的部分。`b` 不负责销毁人家。
+
+现在把决定权交给一根基类指针。
+
+```cpp
+Base *p = new Derived;
+p->hello();
+delete p;    // 只编译看警告，别运行
+```
+
+`hello` 是虚的，并没有传染给旁边的 `~Base`。在这个例子里，通过 `Base *` 去 `delete` 实际类型为 `Derived` 的对象，却没有虚析构，行为未定义。别拿某次恰好只印出 `~Base` 当成运行规则。
+
+给 `~Base()` 前面补上 `virtual`，给 `~Derived()` 后面写上 `override` 请编译器验收，才可以放心运行，三行字又回来了。`virtual ~Base() = default;` 也行，只是不印基类那行字了。
+
+> {{ icon.warn }} `std::unique_ptr<Base> p = std::make_unique<Derived>();` 一样要过这个关。默认删除器最后拿到的是 `Base *`。智能指针替你记得调用 `delete`，没有替你把这个 `delete` 变合法。
 
 <!-- lab: 19_virtual -->
 
-[Abseil · 引用什么时候延长寿命](https://abseil.io/tips/107) · [Core Guidelines · 基类析构](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-dtor-virtual)
+这里的 `display` 拿 `Banner const &`，只管说话。真正要求我们把 `~Banner` 做成虚函数的是下面那一排 `unique_ptr<Banner>`。假如你设计的接口根本就不许外面通过基类删除，把基类析构写成 `protected` 且非虚也是一种办法，谁偏要 `delete p`，当场编译失败。见 [C.35 给的两种选择](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-dtor-virtual)和 [Alex 的基类析构实验](https://www.learncpp.com/cpp-tutorial/virtual-destructors-virtual-assignment-and-overriding-virtualization/)。
+
+<!-- after: ## 临时变量的生命周期是一行 -->
+
+这就好办了，寿命不够，我按几下回车，把一行写成五行！下面用 `63_lifetime` 里的新版 `Class` 和 `pass`。我给对象起了个名字，让他出生时印加号，临走印减号。`pass` 接收常量引用，看看名字，再把引用还回来。
+
+<!-- lab: 63_lifetime -->
+
+```cpp
+pass(
+    Class{'B'}
+);
+```
+
+反过来，把他和后面的打印挤在同一行。
+
+```cpp
+pass(Class{'B'}); std::cout << "next\n";
+```
+
+两次都是 `pass` 看见 B，B 析构，然后才轮到下一条语句。这里的“一行”，通常是指**一个完整表达式**。在这个例子里看第一个分号就行。临时对象作为引用实参交给 `pass`，可以活到包含调用的完整表达式结束。接下来两段代码都拿 `s` 去指一个临时字符串，哪一段真能把他留下来？第二段只用来分析，别拿去运行。
+
+<!-- end: ## 临时变量的生命周期是一行 -->
+
+第一段安全地印出 `hello`。局部引用 `s` 直接绑定到那个临时字符串，临时对象的生命周期延长到了这个引用的生命周期末尾。
+
+第二段绕了一趟 `identity`，初始化 `s` 的分号一过，`s` 就悬空了。为什么只绕一步就出事？回到本节开头的 `63_lifetime`，听听临时对象自己怎么说。
+
+`+A`、`+B`，接着是 `pass B`、`-B`。印 `still A` 的时候，B 早就死了。直到出了内层花括号才听见 `-A`，然后才是 `out`。
+
+现在只改一行，给 B 也安个家。
+
+```cpp
+Class const &b = pass(Class{'B'});
+```
+
+`pass` 明明原封不动地把引用还给我了，这次是不是也能延寿？不能。临时对象绑定给的是函数的引用形参，规矩还是到这次调用所在的完整表达式末尾。拿返回的引用再初始化 `b`，并不会给临时对象再续一次命。分号一过，`b` 就悬空了，别读 `b.name`。想把 B 留下来，就让 `Class b{'B'};` 自己做主人，再把 `b` 交给 `pass`。
+
+还有位同学只差一个单词。
+
+```cpp
+std::string_view s = std::string("hello");
+```
+
+`s` 本身是个对象，他记住字符放在哪儿、有多少个；`std::string` 才拥有那些字符。分号一过，字符串析构，视图仍然在，可供他看的东西已经没了。需要保存内容就写 `std::string s = "hello";`。这是 [Herb Sutter 的临时对象问答](https://herbsutter.com/2008/01/01/gotw-88-a-candidate-for-the-most-important-const/)值得配着[标准里临时对象的例外条款](https://eel.is/c++draft/class.temporary)一起读的地方。

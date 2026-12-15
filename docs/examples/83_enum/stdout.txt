@@ -1,0 +1,5 @@
+week_pass
+1 single
+7 weekly
+30 monthly
+2 ?

@@ -1,27 +1,75 @@
 <!-- append -->
 
-## 把前面的五份程序真的跑一遍
+## 课后作业，给 `foo` 加一个参数
 
-给编译器两个对象。`WithFoo` 有 `foo()`，调用一次就打印一行 `foo`。`WithoutFoo` 是空的。两次都让 `try_call_foo` 处理，最后打印 `done`。只看结果的话，五种标准应该一模一样。
-
-### C++20
+先别急着关掉前面那几百行代码。我们把它们编译一下，看看费了半天劲，到底干了点什么。
 
 ```cpp
-void try_call_foo(auto& object)
-{
+struct WithFoo {
+    void foo() { std::cout << "foo\n"; }
+};
+
+struct WithoutFoo {};
+
+int main() {
+    WithFoo yes;
+    WithoutFoo no;
+    try_call_foo(yes);
+    try_call_foo(no);
+    std::cout << "done\n";
+}
+```
+
+两次调用，应该只打印一次 `foo`。要是连 `done` 也没打印出来，说明你还没运行到最后。
+
+### C++20，写了两遍，究竟调用几遍？
+
+```cpp
+void try_call_foo(auto& object) {
     if constexpr (requires { object.foo(); }) {
         object.foo();
     }
 }
 ```
 
-`auto&` 让参数的类型随传入的对象而推导。`requires { object.foo(); }` 只检查里面那句话能不能编译，所以它不会打印一遍 `foo`。接下来 `if constexpr` 根据检查结果决定要不要保留函数体里的那次调用。换成普通的 `if` 试试，空对象那边马上报错。条件明明是假的，普通 `if` 的分支还是得合法。
+第一遍 `object.foo();` 写在 `requires` 的花括号里，问编译器“假如我这么写，行不行？”第二遍才是“行的话，给我执行一下”。
+
+拿 `yes` 去试，打印一次。拿 `no` 去试，编译器在实例化这个函数模板时，干脆把调用 `foo` 的那个分支丢掉。最后得到两行。
+
+```text
+foo
+done
+```
+
+你要是觉得 `constexpr` 看着碍眼，也可以把它删掉。条件照样算得出 `false`，编译器照样要报错，说 `WithoutFoo` 没有 `foo`。
+
+我当然知道他没有 `foo` 了！我要是知道他有，我还写个 `if` 干嘛？
+
+因为普通的 `if` 只管**执行不执行**。换成这里的 `if constexpr`，连这个分支里的语句要不要为 `WithoutFoo` 实例化，也一并管了。
 
 <!-- lab: 50_intro_foo20 -->
 
-### C++17
+### C++17，谁叫你拿另一个对象试的？
 
-没了 `requires`，只好请 `decltype` 间接检查。它要知道 `std::declval<T&>().foo()` 的类型，就不得不先判断这个表达式能否成立。`declval<T&>()` 的返回类型是 `T&`，所以这个调用表达式是左值。在 `decltype` 里只是检查，既没造对象，也没调用 `foo`。
+把 `WithFoo` 的成员改成下面这样，函数体照旧。
+
+```cpp
+void foo() & { std::cout << "foo\n"; }
+```
+
+括号后面这个 `&` 是给谁的？参数列表里明明一个参数都没有。它管的是写在点号**左边**的那个对象。
+
+```cpp
+WithFoo yes;
+yes.foo();         // 可以，yes 是左值
+// WithFoo{}.foo(); // 不行，这次是临时对象
+```
+
+前面 C++17 那份代码用了 `std::declval<T>()`。当 `T` 就是 `WithFoo` 时，它拿一个右值去试，试出来的结论是“没有”。于是一声不响地跳过了 `yes.foo()`。
+
+> {{ icon.fun }} 客户说我这台电脑开不了机。你在自己电脑上按了下开关，答复他，开得了呀！
+
+把 `T` 换成 `T&`，这回才跟真正调用时的 `object` 一样，拿左值去试。
 
 ```cpp
 template<class T, class = void>
@@ -32,15 +80,26 @@ struct HasFoo<T, std::void_t<decltype(std::declval<T&>().foo())>>
     : std::true_type {};
 ```
 
-调用者写的是 `HasFoo<T>`，第二个参数默认为 `void`。表达式合法时，`void_t` 把它的类型换成 `void`，刚好匹配第二份定义。表达式不合法，编译器丢掉这份候选，剩下继承 `std::false_type` 的主模板，此时 `HasFoo<T>::value` 是 `false`。这就是这里的 SFINAE。检查完类型总算可以写 `if constexpr` 了。
+从最里面往外念。`declval<T&>()` 让编译器按一个返回 `T&` 的调用来检查表达式，外面套着 `decltype`，所以根本不用真的去创建对象。`foo()` 能调用，`decltype` 就有结果，`void_t` 再把这个类型换成 `void`。正巧，`HasFoo<T>` 省略的第二个参数默认也是 `void`，于是匹配到了下面这个偏特化，`HasFoo<T>::value` 为真。
 
-> {{ icon.warn }} 前面那段用了 `declval<T>()`。参数是 `T&`，测试时也要用 `T&`。把成员改成 `void foo() &`，这个小小的 `&` 会让它只能在左值对象上调用。前一种探测拿了右值来问，竟会错过明明能调用的函数。[这里可以看两个判定恰好颠倒的例子](design_concept.md)。
+调用写不通呢？代入模板参数时，编译器把这份偏特化排除掉，留下上面继承 `std::false_type` 的主模板。这就是这个例子里所谓的 SFINAE，替换失败不算编译错误。
 
 <!-- lab: 50_intro_foo17 -->
 
-### C++14
+### C++14，特意写个函数，什么也不干
 
-库里还没 `std::void_t`，得补一句 `template<class...> using void_t = void;`。`if constexpr` 也没了，只好写两份同名函数。
+把上面的程序直接拿去用 C++14 编译，报的头一个错，很可能还轮不到 `if constexpr`。因为 `std::void_t` 也是 C++17 才进的标准库！先自己补一个，使用时把它前面的 `std::` 去掉。
+
+```cpp
+template<class...>
+using void_t = void;
+```
+
+`class...` 表示可以收任意多个类型。收一个是 `void`，收一万个还是 `void`。那你直接写个 `void` 不就完了？
+
+你直接写 `void`，里面那句 `object.foo()` 不就也给你删没了？我们偏偏就指望编译器检查它！
+
+接下来把 `if constexpr` 拆成两个重载。
 
 ```cpp
 template<class T, std::enable_if_t<HasFoo<T>::value, int> = 0>
@@ -50,52 +109,68 @@ template<class T, std::enable_if_t<!HasFoo<T>::value, int> = 0>
 void try_call_foo(T&) {}
 ```
 
-`std::enable_if_t<条件, int>` 在条件为真时才有 `int` 这个类型，故意让条件为假的那份凑不出模板参数。空对象最终调用了什么？另一份空函数。为了一行不执行的代码，我们还专门写了个函数来不执行它。
+`enable_if_t<条件, int>` 在条件为真时给出 `int`，这时第二个模板参数就是个默认值为 0 的整数。为假时凑不出这个类型，该重载退出。两份条件正好相反。你看，为了让 `try_call_foo(no)` 什么也不干，还要特意给它写个什么也不干的函数。
 
 <!-- lab: 50_intro_foo14 -->
 
-### C++11
-
-再退一步，`enable_if_t` 的 `_t` 也得自己展开。`typename` 告诉编译器 `::type` 是个类型。连前面的 `void_t` 都可以改用逗号表达式，写出一条很有 C++11 年代感的代码。
+### C++11，省掉的两个字母又回来了
 
 ```cpp
-template<class T>
-struct HasFoo<T, decltype(static_cast<void>(std::declval<T&>().foo()), void())>
-    : std::true_type {};
-
 template<class T, typename std::enable_if<HasFoo<T>::value, int>::type = 0>
 void try_call_foo(T& object) { object.foo(); }
 ```
 
-编译器得先检查逗号左边，整个表达式的类型取自右边的 `void()`。如果左边根本编不过，右边写得再漂亮也没用。完整程序里那份空函数还得留着，它也要照抄这一串 `typename`。
+`enable_if_t` 的 `_t` 到底替我们省了多少字？后面一个 `::type`，前面一个 `typename`。后者告诉编译器，这个跟 `T` 有关的名字要当作类型来读。当然，那份什么都不干的函数也不能幸免。
+
+这一版顺便演示一下，早年还常见到的这串逗号表达式。
+
+```cpp
+decltype(static_cast<void>(std::declval<T&>().foo()), void())
+```
+
+编译器先得认得左边那句调用。把结果转成 `void`，就免得碰巧遇上某个类自己重载的逗号运算符。内建逗号表达式取右边 `void()` 的类型，正好也是 `void`。外面还套着 `decltype`，所以没有真的调用。今天再写到这里，翻回去看一眼 C++20 那句 `requires` 吧。
 
 <!-- lab: 50_intro_foo11 -->
 
-### C++98
+### C++98，终于轮到修改需求了
 
-`decltype` 也还没发明。这里把要求缩窄，只问 `&U::foo` 能否作为 `void (U::*)()` 这种成员函数指针来用。
+前面用 `decltype` 写的 C++98 版本只能用来示意。真开 `-std=c++98`，哪怕你把那两个帮手都实现了，编译器也不认识 `decltype`，更不支持给函数模板的模板参数写默认值。
+
+下面选一种容易拿去编译的老办法。先把需求缩小到能不能取得一个这样签名的成员函数指针。
 
 ```cpp
-template<class T>
-class HasExactFoo {
-    template<class U, void (U::*)()>
-    struct Match;
-
-    template<class U>
-    static char probe(Match<U, &U::foo>*);
-
-    template<class U>
-    static char (&probe(...))[2];
-
-public:
-    enum { value = sizeof(probe<T>(0)) == 1 };
-};
+template<class U, void (U::*)()>
+struct Match;
 ```
 
-能就选返回 `char` 的重载，否则选返回两个字符的数组引用的重载。`sizeof` 只看结果占几个字节，一次 `probe` 都不用真的调用。接着还得给 `true` 和 `false` 各写一份调用规则。
+`void (U::*)()` 从中间看，`U::*` 是指向 `U` 的成员的指针，右边 `()` 说它不带参数，左边 `void` 说它不返回值。
 
-多传一个有默认参数的 `void foo(int = 0)` 试试。明明能写 `object.foo()`，C++98 这份却跳过了它。原因很简单，程序查的是签名，问的早已不是同一个问题。C++20 那一行查的才是准备写下去的表达式。
+```cpp
+template<class U>
+static char probe(Match<U, &U::foo>*);
+
+template<class U>
+static char (&probe(...))[2];
+```
+
+拿 `probe<T>(0)` 去试，第一份能用，0 就能当空指针传进去，选它。否则只剩下兜底的 `...`。第一份返回一个 `char`，第二份返回一个长度为 2 的字符数组的引用。拿 `sizeof` 一量，1 和 2，这下总算能区分了。两份 `probe` 都只声明，连函数体都懒得写，因为根本不会执行。
 
 <!-- lab: 50_intro_foo98 -->
 
-[先把编译器装好](continuation.md) · [接着学](continuation-extra.md) · [规则原文](https://eel.is/c++draft/expr.prim.req)
+好，现在来交作业。只把最前面那个 `WithFoo` 的成员改一行。
+
+```cpp
+void foo(int n = 0) { std::cout << "foo\n"; }
+```
+
+给了默认参数，`yes.foo()` 还能不能调用？当然能。再编一遍，C++20 照常打印 `foo` 和 `done`，这份 C++98 程序却只剩一个 `done` 了。
+
+**费了半天劲，连题目都给做错了！**
+
+`void (WithFoo::*)(int)` 和 `void (WithFoo::*)()` 是两种类型。给参数填上默认值，并不会把一个参数的函数变成零个参数的函数。我们刚才亲手把“能不能这么调用”，偷换成了“是不是恰好长这个样子”。
+
+回过头来，`requires { object.foo(); }` 这句代码最好的地方，倒还不光是它短。程序里准备怎么调用，检查的时候就怎么写。随便你改函数声明去。
+
+> {{ icon.tip }} 第一次看，能看懂最后这个默认参数的例子就够了。想自己编译，先看[环境怎么装](platform.md)。这五份完整程序都可以在本页展开。
+
+[Walter Brown 讲探测惯用法](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2015/n4502.pdf) · [简单要求如何检查表达式](https://eel.is/c++draft/expr.prim.req.simple)

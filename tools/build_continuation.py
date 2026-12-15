@@ -22,7 +22,9 @@ DOCS = WORK / "docs"
 EXAMPLES = ROOT / "docs" / "examples"
 ICONS = {"fun": "awesomeface.png", "tip": "bulb.png", "warn": "warning.png",
          "story": "book.png", "detail": "question.png"}
-EDIT_MARKER = re.compile(r"^<!-- (?:after: (.+)|(append)) -->\s*$", re.MULTILINE)
+EDIT_MARKER = re.compile(
+    r"^<!-- (?:(before|after|end)(?:\[([1-9]\d*)\])?: (.+)|append) -->[ \t]*$", re.MULTILINE
+)
 LAB_MARKER = re.compile(r"^<!-- lab: (\w+) -->$", re.MULTILINE)
 UNFINISHED = re.compile(r"\s*[（(]未完工[）)]$")
 MAIN_ADDITIONS = {
@@ -31,7 +33,7 @@ MAIN_ADDITIONS = {
     "test_and_safe", "cmake_tutor",
 }
 PRESETS = {"01_stream": "cxx20", "30_module": "modules",
-           "34_cuda": "cuda", "35_reflect": "reflection"}
+           "34_cuda": "cuda", "35_reflect": "reflection", "83_enum": "reflection"}
 SOURCE_LANGUAGES = {".c": "c", ".h": "c", ".cpp": "cpp", ".hpp": "cpp",
                     ".cppm": "cpp", ".cu": "cuda"}
 
@@ -86,26 +88,38 @@ def render_lab(match: re.Match, *, standards: dict[str, str]) -> str:
         sections.extend((f"`{label}`", fenced_code(read(item), language)))
 
     preset = PRESETS.get(name, "debug")
-    if preset != "debug":
-        configure = {
-            "cxx20": "cmake --preset cxx20\n",
-            "modules": "cmake --preset modules\n",
-            "cuda": "cmake --preset cuda -DCMAKE_CUDA_ARCHITECTURES=native\n",
-            "reflection": "cmake --preset reflection\n",
-        }[preset]
-    else:
-        configure = ""
+    configure = f"cmake --preset {preset}"
+    if preset == "cuda":
+        configure += " -DCMAKE_CUDA_ARCHITECTURES=native"
     commands = (
-        f"{configure}"
+        f"{configure}\n"
         f"cmake --build --preset {preset} --target {name}\n"
         f'ctest --preset {preset} -V -R "^{name}$"\n'
     )
     sections.extend((
-        "运行", fenced_code(commands, "sh"),
+        "在工程根目录运行", fenced_code(commands, "sh"),
         "预期输出", fenced_code(read(path / "stdout.txt"), "text"),
         "</details>",
     ))
     return "\n\n".join(sections)
+
+
+def heading_positions(text: str) -> list[tuple[str, int, int]]:
+    """Locate Markdown headings without confusing C++ directives or shell comments with headings."""
+    headings = []
+    position = 0
+    fence = ""
+    for line in text.splitlines(keepends=True):
+        stripped = line.rstrip()
+        if fence:
+            if stripped.startswith(fence) and not stripped.strip(fence[0]):
+                fence = ""
+        elif opening := re.match(r"^`{3,}|^~{3,}", stripped):
+            fence = opening[0]
+        elif re.match(r"^#{1,6} ", stripped):
+            headings.append((stripped, position, position + len(stripped)))
+        position += len(line)
+    return headings
 
 
 def merge(original: str, addition: str) -> str:
@@ -114,19 +128,38 @@ def merge(original: str, addition: str) -> str:
         return f"{original.rstrip()}\n\n{addition.strip()}\n"
     if addition[:markers[0].start()].strip():
         raise ValueError("Write content after an insertion marker")
+    headings = heading_positions(original)
+    insertions = {}
     for index, match in enumerate(markers):
         end = markers[index + 1].start() if index + 1 < len(markers) else len(addition)
         part = addition[match.end():end].strip()
-        if match[2]:
-            original = f"{original.rstrip()}\n\n{part}\n"
-            continue
-        heading = match[1]
-        places = list(re.finditer(rf"^{re.escape(heading)}\s*$", original, re.MULTILINE))
-        if len(places) != 1:
-            raise ValueError(f"Expected one heading for insertion: {heading}")
-        at = places[0].end()
+        mode, occurrence, heading = match.groups()
+        if not part:
+            raise ValueError(f"Invalid insertion: {match[0]}")
+        at = len(original)
+        if heading:
+            matches = [i for i, (title, _, _) in enumerate(headings) if title == heading]
+            if occurrence is None and len(matches) != 1:
+                raise ValueError(f"Expected one heading for insertion: {heading}")
+            number = int(occurrence or 1)
+            if number > len(matches):
+                raise ValueError(f"Missing heading {number}: {heading}")
+            current = matches[number - 1]
+            if mode == "before":
+                at = headings[current][1]
+            elif mode == "after":
+                at = headings[current][2]
+            else:
+                level = heading.index(" ")
+                for title, start, _ in headings[current + 1:]:
+                    if title.index(" ") <= level:
+                        at = start
+                        break
+        insertions.setdefault(at, []).append(part)
+    for at in sorted(insertions, reverse=True):
+        part = "\n\n".join(insertions[at])
         original = f"{original[:at].rstrip()}\n\n{part}\n\n{original[at:].lstrip(chr(10))}"
-    return original
+    return original.rstrip() + "\n"
 
 
 def prepare_placeholders(text: str, stem: str) -> str:
@@ -134,14 +167,34 @@ def prepare_placeholders(text: str, stem: str) -> str:
     if stem in MAIN_ADDITIONS:
         lines[0] = UNFINISHED.sub("", lines[0].rstrip()) + "\n"
     text = "".join(lines)
-    if stem in MAIN_ADDITIONS | {
-        "auto", "cpp_lifetime", "cpp_tricks", "cuda_intro", "hello_world", "lambda",
-        "llvm_intro", "no_more_new", "platform", "stl_map", "type_rich_api", "unicode",
-    }:
-        text = re.sub(r"^\s*TODO(?:[:：].*)?\s*$", "", text, flags=re.MULTILINE)
-        text = re.sub(r"^(`{3,})\w*\s*\n\s*\1\s*$", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^\s*TODO(?:[:：].*)?\s*$", "", text, flags=re.MULTILINE)
+    text = re.sub(r"^(`{3,})\w*\s*\n\s*\1\s*$", "", text, flags=re.MULTILINE)
     if stem == "functions":
         text = re.sub(r"(int square\(int x\)\s*\{)\s*(\})", r"\1\n    return x * x;\n\2", text, count=1)
+    if stem == "auto":
+        # The draft starts a second fence inside the preceding example.
+        text = text.replace("int &ref = i;\n\n```cpp\nint i;", "int &ref = i;\n```\n\n```cpp\nint i;")
+        text = text.replace("```\nauto i = ", "```cpp\nauto i = ")
+    if stem == "platform":
+        text = text.replace("\n不少标准库都有提供\n", "\n不少标准库都有提供调试模式。\n")
+    if stem == "stl_map":
+        text = text.replace("```cpp\n\n```cpp\nint main()", "```cpp\nint main()")
+    if stem == "no_more_new":
+        text = text.replace("\n对于你自己的 C++ 函数，就没必要再提供\n", "\n")
+    if stem == "type_rich_api":
+        text = text.replace("但是时间点就很难表示了，例如你无法\n",
+                            "但是时间点就很难表示了，例如你无法光凭“3 秒”就知道指的是哪一天的哪一刻。\n")
+    if stem == "cpp_tricks":
+        # Keep the first heading for each repeated empty item in the draft outline.
+        seen = set()
+        duplicates = []
+        for title, start, end in heading_positions(text):
+            if title in seen or title == "## 设置 locale 为 .utf8":
+                if text[end:].lstrip().startswith("## "):
+                    duplicates.append((start, end))
+            seen.add(title)
+        for start, end in reversed(duplicates):
+            text = text[:start] + text[end:]
     return text
 
 
@@ -165,8 +218,12 @@ def compose() -> tuple[Path, int]:
     shutil.copytree(EXAMPLES, DOCS / "lab", dirs_exist_ok=True)
     shutil.copy2(ORIGINAL / "LICENSE", DOCS / "LICENSE.txt")
     additions = {path.stem: path for path in (EDITION / "additions").glob("*.md")}
-    if not MAIN_ADDITIONS.issubset(additions):
-        raise ValueError(f"Missing continuation: {sorted(MAIN_ADDITIONS - additions.keys())}")
+    nav = yaml.safe_load(read(ORIGINAL / "mkdocs.yml"))["nav"]
+    planned = {path.stem for path in upstream_docs.glob("*.md")} - {
+        "about", "donate", "recommend", "interview", "best_3rd_libs"
+    }
+    if planned != additions.keys():
+        raise ValueError(f"Continuation and original chapter list differ: {sorted(planned ^ additions.keys())}")
     standards = dict(re.findall(r"^\s*add_example\((\w+) (\d+)\b",
                                 read(EXAMPLES / "CMakeLists.txt"), re.MULTILINE))
     render_case = partial(render_lab, standards=standards)
@@ -200,7 +257,6 @@ def compose() -> tuple[Path, int]:
     write(DOCS / "styles" / "syntax.css", styles + "\n")
 
     config = yaml.safe_load(read(EDITION / "layout.yml"))
-    nav = yaml.safe_load(read(ORIGINAL / "mkdocs.yml"))["nav"]
     config.update(docs_dir=str(DOCS), site_dir=str(ROOT / "site"),
                   nav=[*nav, {"接着学": extension_nav}, {"跑案例与版本": "continuation.md"}],
                   hooks=[str(EDITION / "html_hooks.py")])
@@ -211,7 +267,7 @@ def compose() -> tuple[Path, int]:
     write(config_path, yaml.safe_dump(config, sort_keys=False, allow_unicode=True))
     print(f"{len(snapshot['files'])} original files verified, {len(additions)} continuation files, "
           f"{len(extension_pages) - 1} new chapters, "
-          f"{len(used)} testable lab links", flush=True)
+          f"{len(used)} embedded examples", flush=True)
     return config_path, len(used)
 
 

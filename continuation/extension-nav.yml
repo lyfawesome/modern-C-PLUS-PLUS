@@ -1,12 +1,19 @@
 - 接着学: continuation-extra.md
-- std::move 搬了什么: ext-move.md
-- 编译时把题算完: ext-constant.md
-- ranges 什么时候干活: ext-ranges.md
-- 二维下标背后的 mdspan: ext-mdspan.md
-- import 怎么找到模块: ext-modules.md
-- 函数怎么交出两个值: ext-coroutines.md
-- 日期加两天: ext-clock.md
-- 小数和随机数怎么验: ext-numbers.md
-- 给一批对象分一块地: ext-pmr.md
-- 报错写调用的那一行: ext-location.md
-- 枚举名字自己告诉我: ext-reflection.md
+- 写了 move 还能点取消吗: ext-move.md
+- 析构函数把移动构造弄丢了: ext-values.md
+- this 怎么跑到括号里去了: ext-self.md
+- 先比小时还是先比分钟: ext-compare.md
+- explicit 还能加条件: ext-explicit.md
+- 一门课没选，居然全及格了: ext-pack.md
+- 谁把 59 分留下来了: ext-erase.md
+- ranges 把票卖错了站: ext-ranges.md
+- 用 mdspan 裁照片: ext-mdspan.md
+- 一批对象共用一块内存: ext-pmr.md
+- 常量初始化的库存还能卖吗: ext-constant.md
+- 协程交了 5，怎么再交 7: ext-coroutines.md
+- 月底开的月卡哪天续费: ext-clock.md
+- 小数和骰子怎么算: ext-numbers.md
+- 日志怎么总报同一行: ext-location.md
+- 写了 import 要编几个文件: ext-modules.md
+- 反射怎样认出枚举名: ext-reflection.md
+- 交作业，查一张余票表: ext-project.md

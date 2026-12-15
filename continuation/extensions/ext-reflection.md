@@ -1,19 +1,143 @@
-# 枚举改了名字，日志什么时候才改口？
+# 都叫 7，怎么知道你当年写的是哪个名字？
 
-枚举里是 `Ticket::weekly`，日志还得自己再写一遍 `"weekly"`。日后把枚举改成 `Ticket::monthly`，编译器会告诉你旧标识符在哪儿。可日志里的 `"weekly"` 只是一串字符，改名工具凭什么认领它？
+```cpp
+enum class Ticket { single, weekly };
+
+std::cout << std::meta::identifier_of(^^Ticket::weekly);
+```
+
+输出 `weekly`。
+
+有同学说，我写 `std::cout << "weekly"` 也能输出 `weekly`，比你这个短多了。
+
+确实。更要命的是，为了印这六个字母，我还得装一套能用 C++26 反射的编译器。咱们先看看这笔买卖到底值不值。
+
+> {{ icon.tip }} 这是实验章。下面两个例子用 GCC 16.1、`-std=c++26 -freflection` 和 `<meta>` 实测。书里的 `reflection` 预设单独启用它们。没有这套环境，可以先照着后面的普通 `if` 写。
+
+## 先把名字改了
 
 ```cpp
 constexpr auto field = ^^Ticket::weekly;
 constexpr Ticket value = [:field:];
+static_assert(value == Ticket::weekly);
 std::cout << std::meta::identifier_of(field) << '\n';
 ```
 
-`^^` 在编译期取得枚举项的反射信息，`identifier_of` 从中取标识符，打印 `weekly`。`[:field:]` 反过来让这份信息指向的枚举项成为表达式。最后 `static_assert` 再核对它就是那张周票。把实验里三处标识符 `weekly` 改成 `monthly`，输出应当也变了，全篇找不到一个需要你额外改名的字符串字面量。
+`^^` 的右边写一个枚举项，得到的是描述这个声明的编译期信息，类型是 `std::meta::info`。`identifier_of` 问这份信息“声明的时候你叫什么名字”，只给出最后那个 `weekly`。`[:field:]` 在这里反过来，把它所描述的枚举项拼回表达式里。于是 `value` 又是个普通的 `Ticket` 值了。
 
-往后倒到 C++23，常见做法是 `switch` 列出每个值与名字。这张对应表如果同时承诺了固定的序列化格式，保留它才有道理。日志只是为了显示源码名字，手写一堆永远跟着枚举改的 `case` 就是在交两份作业。
-
-> {{ icon.tip }} 本例是 C++26 反射实验，书里的预设用支持这项功能的 GCC 16，传 `-freflection`。2026 年 11 月的 WG21 会后报告预计更新稿将再次进入批准投票。能不能采用，要看手头的具体编译器与标准库。
+把枚举定义、取反射信息、断言这三处的 `weekly` 改成 `monthly`，输出自动跟着变成 `monthly`。程序里根本没写过 `"weekly"` 这个字符串。要是当初手写的日志里漏改一处，编译器还真不能怪你。月票程序里就不许出现“每周”这两个字了？
 
 <!-- lab: 35_reflect -->
 
-[WG21 · C++ 反射提案](https://open-std.org/JTC1/SC22/WG21/docs/papers/2025/p2996r13.html) · [GCC 16 实现](https://gcc.gnu.org/gcc-16/changes.html) · [Herb Sutter · 2026 年 11 月会后报告](https://herbsutter.com/2026/11/21/c26-is-done-again-trip-report-november-2026-iso-c-standards-meeting-buzios-brazil/)
+不过平时打印日志，谁会在调用的地方明明知道是周票，还非要拐个弯去查它叫什么。真正想写的多半是这种函数。
+
+```cpp
+void log(Ticket ticket) {
+    std::cout << name_of(ticket) << '\n';
+}
+```
+
+`ticket` 是售票机刚读进来的。这时候你写 `^^ticket`，想想看，你问到的是哪个声明？
+
+## 同学，你问到形参的名字去了
+
+形参的名字就叫 `ticket`。无论给它传多少张月票，形参也不会改名叫 `monthly`。
+
+先用普通 C++ 把问题说明白。这次用售票机约定的编号，单次票 1，周票 7，月票 30。
+
+```cpp
+enum class Ticket { single = 1, weekly = 7, monthly = 30 };
+
+std::string_view name_of(Ticket value) {
+    if (value == Ticket::single)  return "single";
+    if (value == Ticket::weekly)  return "weekly";
+    if (value == Ticket::monthly) return "monthly";
+    return "?";
+}
+```
+
+这里有一半的事，在编译程序那天就已经知道了。总共有哪几个枚举项，各自叫什么，等于几。剩下一半等到售票机读出一个数，才知道哪句 `if` 能进去。
+
+想省事，该让编译器替我们把这几句 `if` 写出来。别让它猜明天顾客买什么票。
+
+```cpp
+std::string_view name_of(Ticket value) {
+    template for (constexpr auto item :
+                  std::define_static_array(std::meta::enumerators_of(^^Ticket))) {
+        if (value == [:item:]) {
+            return std::meta::identifier_of(item);
+        }
+    }
+    return "?";
+}
+```
+
+咱们已经认识最里面的 `[:item:]` 和 `identifier_of(item)` 了。设想这回 `item` 描述的是周票，里面那句正好就读作
+
+```cpp
+if (value == Ticket::weekly) {
+    return "weekly";
+}
+```
+
+剩下的问题，是谁把周票这份信息交给 `item` 的？
+
+`^^Ticket` 反射的是整个枚举类型。`enumerators_of` 按声明顺序列出里面的各个枚举项，`std::define_static_array` 把这批结果放进静态数组，返回指向它的视图。`template for` 是展开语句，对其中的每一项分别展开一份函数体里的判断。各份里的 `item` 都是编译期常量，都能拿去做 `[:item:]`。
+
+## 太长了，试试删几处
+
+普通 `for (auto item : ...)` 不行吗？普通循环里同一个变量这回拿到单次票，下回拿到周票。咱们却要求在编译这句 `[:item:]` 时就知道它指哪个声明。GCC 会报 `consteval-only` 的对象用到了常量求值之外。
+
+那中间这么长的 `std::define_static_array` 能不能删？我把 `std::meta::enumerators_of(^^Ticket)` 直接交给上面的展开语句，GCC 16.1 报
+
+```text
+not a constant expression because it refers to a result of 'operator new'
+```
+
+`enumerators_of` 给的是一份动态大小的 `vector`。常量求值过程中可以临时申请内存，可不能就把这次计算临时申请的那块存储留给这里用。那句长长的函数调用，正好把内容另存到可以保留下来的地方。
+
+最后把 `if` 改成 `if constexpr`，让编译器再多干点活儿？这回它说 `'value' is not a constant expression`。对呀，右边的 `Ticket::weekly` 早就定了，左边的 `value` 得等人来买票。留给运行时的比较，一句也没许诺能省。
+
+## 现在麻烦来了，老代码还在用旧名字
+
+有人嫌 `weekly` 没有 `week_pass` 清楚。为了兼容旧代码，两个名字暂时都留着。
+
+```cpp
+enum class Ticket { single = 1, weekly = 7, week_pass = 7, monthly = 30 };
+```
+
+```cpp
+std::cout << std::meta::identifier_of(^^Ticket::week_pass) << '\n';
+for (int code : {1, 7, 30, 2}) {
+    std::cout << code << ' ' << name_of(static_cast<Ticket>(code)) << '\n';
+}
+```
+
+```text
+week_pass
+1 single
+7 weekly
+30 monthly
+2 ?
+```
+
+第一行还能认出 `week_pass`。到了第三行，明明也是这张票，怎么偏要叫 `weekly`？
+
+把刚才的循环在纸上再展开一次。
+
+```cpp
+if (value == Ticket::weekly)    return "weekly";
+if (value == Ticket::week_pass) return "week_pass";
+```
+
+两个条件一模一样。只要第二个能成立，第一个早就 `return` 了。交换枚举里两个名字的声明顺序再试，这回果然印 `7 week_pass`。想改成 `switch`，每个名字生成一条 `case`？连编译都过不去，`duplicate case value`。
+
+直接对着声明问名字，它知道你指的是哪一个。可一旦只留下编号 7，连 `Ticket::weekly == Ticket::week_pass` 都是真的。你让程序从 7 还原当初写代码时用了哪几个字母，这信息早就丢了。
+
+<!-- lab: 83_enum -->
+
+再给枚举添一个 `two = 2`，什么别的都不改，最后一行就从 `2 ?` 变成 `2 two`。做到这儿，我才觉得开头那六个字母没白折腾。
+
+调试时想看源码里叫什么，用这招很方便。真要把名字写进存档，答应过十年前的存档今天还能读，那张手写的对应表我反倒会留下。哪天程序员心血来潮换个变量名，总不能连用户硬盘里的存档也要跟着做一次重构。
+
+可以从 [P2996R13 的枚举例子](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2025/p2996r13.html) 继续看。这里另外用到的两样工具分别见 [展开语句 P1306R5](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2025/p1306r5.html) 和 [静态数组 P3491R3](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2025/p3491r3.html)。想看更大的例子，有 [Barry Revzin 从 JSON 生成 C++ 对象的演示](https://brevzin.github.io/c++/2025/06/26/json-reflection/)。编译开关见 [GCC 16 发布说明](https://gcc.gnu.org/gcc-16/changes.html)。

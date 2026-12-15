@@ -1,0 +1,5 @@
+ordinary string size=8192
+same resource=1
+rejected, first=abc
+copy uses pool=0
+explicit copy uses pool=1

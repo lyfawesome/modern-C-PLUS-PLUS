@@ -44,6 +44,26 @@ img {
 
 .codehilite pre {
     overflow-wrap: normal;
+    font-size: .9rem;
+    line-height: 1.55;
+}
+
+.codehilite pre code {
+    font-size: inherit;
+}
+
+#mkdocs-search-results {
+    overflow-wrap: anywhere;
+}
+
+#mkdocs-search-results a {
+    font-weight: 600;
+}
+
+[data-bs-theme="dark"] .codehilite pre,
+[data-bs-theme="dark"] .codehilite pre code {
+    background: transparent;
+    color: inherit;
 }
 
 .run-case {

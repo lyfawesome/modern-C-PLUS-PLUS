@@ -1,0 +1,3 @@
+file.txt -> handle 0
+missing.txt -> handle 0
+private.txt -> denied

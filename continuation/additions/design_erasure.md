@@ -1,23 +1,139 @@
 <!-- after: ## 虚函数的缺点 -->
 
-给播报程序存一组待办。先放一条捕获站名的 lambda，再放一个用成员变量记延误分钟数的 `Delay`。你要给 lambda 补个共同的基类？它连类名都没地方给你写。
+[函数式设计模式](design_functor.md)里有一道题，用户输入一个 `bool`，决定是乘二还是乘三。
 
 ```cpp
-std::vector<std::function<std::string()>> announcements;
-announcements.emplace_back([name = std::move(stop)] { return "next: " + name; });
-announcements.emplace_back(Delay{5});
+auto twice  = [n = 2](int i) { return n * i; };
+auto triple = [n = 3](int i) { return n * i; };
+
+test(ok ? twice : triple);   // 编译出错
 ```
 
-数组的元素全是 `std::function<std::string()>`，约好无参数、返回字符串。播报时每项都直接写 `announce()`。真正的闭包和 `Delay` 还各自待在包装器里，这就是把具体类型从调用者眼里擦掉。
+先别急着上设计模式。既然只差一个乘数，为什么不这样写？
 
-<!-- lab: 20_erasure -->
+```cpp
+test([n = ok ? 2 : 3](int i) { return n * i; });
+```
 
-## 擦掉之后，到底是谁在算 5？
+这下没人抗议了。原来问号两边是两个不同的闭包类型，现在两边都是 `int`。至于 `test` 里面，还是依次调用 `func(2)` 和 `func(3)`。
 
-手写版的入口类型叫 `Rule`。一个 `Rule` 只持有一个 `unique_ptr<Interface>`。构造函数收到具体的函数对象，分配一个 `Model<F>` 并把函数对象移进其成员。拿实例写 `next(5)`，先进 `Rule::operator()`，再通过 `Interface::apply` 那个虚函数找到 `Model<F>::apply`，最后才算出 8。
+好，把第二种运算换成加三。
 
-这一版擦掉类型之后还有虚函数。我们免的是让每种函数对象自己继承一个基类。把 `Rule next{std::move(owning)};` 改成 `Rule next{owning};`，编译器会抱怨 `Rule` 的复制构造已删除，因为成员 `unique_ptr<Interface>` 不可复制。另外，捕获着独占指针的 lambda 本身也不可复制。C++23 的 `std::move_only_function<int(int)>` 可以直接接收这个 lambda，无须要它交第二份。
+```cpp
+auto add = [n = 3](int i) { return n + i; };
+if (ok) test(twice);
+else    test(add);
+```
+
+也很简单呀！谁说模板函数就不能到运行时再决定调哪一个？上次出错，甚至还没轮到 `test` 推导模板参数，光是 `?:` 那一关就没过去。
+
+可是现在要求把这些运算先保存到一个数组里，过一会儿再从头到尾做一遍。
+
+```cpp
+std::vector<decltype(twice)> funcs;
+funcs.push_back(twice);
+funcs.push_back(add);    // 又来了
+```
+
+给这两个 lambda 各加一个基类，重写它的虚函数？请问往哪儿加？就算你肯把这两个 lambda 都展开成类，人家又递进来一个普通的函数指针呢？
+
+## 不用给 lambda 加基类，给它套个有基类的东西
+
+先照老办法写。
+
+```cpp
+struct Interface {
+    virtual int apply(int i) = 0;
+    virtual ~Interface() = default;
+};
+
+struct Twice : Interface {
+    decltype(twice) f;
+    explicit Twice(decltype(twice) g) : f(std::move(g)) {}
+    int apply(int i) override { return f(i); }
+};
+```
+
+这样就可以把 `twice` 塞进 `Twice`，透过 `Interface&` 调用它了。该给 `add` 写一份 `Add` 了。把上面的 `Twice` 替换成 `Add`，把 `decltype(twice)` 替换成 `decltype(add)`……
+
+怎么又干起了复制粘贴的老本行？刚才要替换的那一项，明明是个类型！
+
+```cpp
+template<class F>
+struct Model final : Interface {
+    F f;
+    explicit Model(F g) : f(std::move(g)) {}
+    int apply(int i) override { return f(i); }
+};
+```
+
+现在 `Model<decltype(twice)>` 和 `Model<decltype(add)>` 都继承了 `Interface`。两个闭包原封不动，各自在自己那一版 `Model` 里当成员变量。
+
+```cpp
+std::vector<std::unique_ptr<Interface>> funcs;
+funcs.push_back(std::make_unique<Model<decltype(twice)>>(twice));
+funcs.push_back(std::make_unique<Model<decltype(add)>>(add));
+
+for (auto& p : funcs)
+    std::cout << p->apply(5) << '\n';    // 10、8
+```
+
+虚函数没少用一个，尖括号倒是赚了不少。
+
+## 把 `decltype` 也省掉
+
+`Model` 需要知道 `F`，可每次我都把 `twice` 本人传进来了，还非要我再报一遍它的类型？让构造函数去推导。
+
+```cpp
+class Rule {
+    std::unique_ptr<Interface> p;
+public:
+    template<class F>
+    explicit Rule(F f)
+        : p(std::make_unique<Model<F>>(std::move(f))) {}
+
+    int operator()(int i) {
+        if (!p) throw std::bad_function_call{};
+        return p->apply(i);
+    }
+};
+```
+
+注意只有构造函数是模板，类名 `Rule` 后面什么也没有。
+
+```cpp
+std::vector<Rule> funcs;
+funcs.emplace_back(twice);
+funcs.emplace_back(add);
+for (auto& f : funcs)
+    std::cout << f(5) << '\n';
+```
+
+第二次的 `f(5)` 先进入 `Rule::operator()`，从 `p` 找到装 `add` 的那一版 `Model`，它的 `apply` 又调了成员 `f(5)`，这才算出 `3 + 5`。写循环的人一路只见过 `Rule` 这一个类型。所谓**类型擦除**，擦就擦在这里。要是连里面的 `Model` 都忘了 `F` 是谁，最后那句由谁去加三呢？
+
+### 再给你一个 `std::function` 装不下的
+
+```cpp
+auto add = [p = std::make_unique<int>(3)](int i) {
+    return i + *p;
+};
+
+Rule owning{std::move(add)};
+Rule next{std::move(owning)};
+std::cout << next(5);   // 8
+```
+
+把构造 `next` 时的 `std::move(owning)` 换成 `owning`。这次要求复制一个 `Rule`，可 `Rule` 唯一的成员是个 `unique_ptr`，复制构造函数被删了。要是肯给 `Interface` 添个 `clone` 呢？轮到复制真正的闭包时，还会碰上里面那个 `unique_ptr<int>`。
 
 <!-- lab: 38_erased -->
 
-[Sean Parent 的值语义与基于概念的多态讲义](https://sean-parent.stlab.cc/papers-and-presentations/#value-semantics-and-concept-based-polymorphism)
+这回再看看标准库的选择。
+
+```cpp
+std::function<int(int)> a = std::move(add);           // 单独试这一行，编译失败
+std::move_only_function<int(int)> b = std::move(add); // C++23，另起一次试验
+```
+
+即使你保证只移动进去这一次，别人照样能写 `auto copy = a;`。所以 [`std::function` 要求里面的对象可复制](https://eel.is/c++draft/func.wrap.func.con)。只需移动时，C++23 有了第二种写法。用完把 `b` 移给别人，想再调它，记得先 `if (b)`。上面手写的 `Rule` 在空的时候主动抛异常，[`move_only_function` 则要求调用前有目标](https://eel.is/c++draft/func.wrap.move.inv)。
+
+[Sean Parent 的类型擦除课](https://sean-parent.stlab.cc/papers-and-presentations/#value-semantics-and-concept-based-polymorphism) · [Matt Calabrese 和 Ryan McDougall 的提案](https://www.open-std.org/jtc1/sc22/wg21/docs/papers/2021/p0288r9.html)

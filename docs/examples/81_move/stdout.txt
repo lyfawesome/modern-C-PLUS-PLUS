@@ -1,0 +1,5 @@
+preview 42
+cancelled, album 42
+preview 42
+album empty=1, bin 42
+restored 42, bin empty=1

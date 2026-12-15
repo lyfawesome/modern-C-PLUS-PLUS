@@ -1,0 +1,5 @@
+offsets 0 8
+alignment 8
+sizes 16 32
+stride 16
+marked 24 reordered 16

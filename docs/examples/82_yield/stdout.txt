@@ -1,0 +1,7 @@
+ready
+read 4
+read 5
+found 5
+out of loop
+close
+out of scope

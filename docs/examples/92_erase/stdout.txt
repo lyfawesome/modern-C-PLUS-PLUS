@@ -1,0 +1,5 @@
+index 80 59 90
+loop 80 90
+size 4 kept 2
+erase 80 90
+removed 2 80 90

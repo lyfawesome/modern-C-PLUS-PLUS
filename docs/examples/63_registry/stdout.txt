@@ -1,0 +1,7 @@
+59
+compile score>=60
+59 -> 0
+60 -> 1
+compile score>=60?
+bad score
+rules 1

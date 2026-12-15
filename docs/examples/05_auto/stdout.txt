@@ -1,1 +1,3 @@
+separate=12 original=10
+after=14
 copy=11 visible=15

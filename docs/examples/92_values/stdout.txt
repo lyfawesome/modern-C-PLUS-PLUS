@@ -1,0 +1,3 @@
+move
+copy
+1 9
