@@ -1,3 +1,36 @@
+<!-- before: ## 认识结构体 -->
+
+### 拿最小的数当初值，居然还嫌它太大？
+
+今冬三天气温分别是零下八度、零下三度、零下六度。请你找出最高气温。
+
+```cpp
+using F = std::numeric_limits<float>;
+const float temperatures[]{-8.0f, -3.0f, -6.0f};
+float best = F::min();
+for (float t : temperatures)
+    if (t > best) best = t;
+std::cout << best << '\n';
+```
+
+我专门从 `<limits>` 里找了个最小的数放在这儿。哪怕三天全是零下，随便来一天，总该比它大吧？
+
+```cpp
+std::cout << (F::min() > 0);  // 1
+```
+
+怎么，最小的数还大于零？照这么说，冰箱厂可以关门了！
+
+上面那张表里 `float` 的范围要当心。常见的单精度浮点数，最大的有限值约是 `3.4 × 10³⁸`，往负数那头能到约 `−3.4 × 10³⁸`。要找这一头，名字叫 `lowest()`。浮点数的 `min()` 是**大于零的正规数里最小的那个**，这台机器上约为 `1.18 × 10⁻³⁸`。你就是给它报一年的零下，它也等不来比自己大的数。
+
+把上面那句换成 `float best = F::lowest();`，这回得到 −3。那我明明记得以前用 `int` 的时候写 `min()` 就对了？没记错。整数的 `min()` 和 `lowest()` 就是同一个数。怪不得把气温从整数改成小数，程序还能编过，天气却暖和了。
+
+<!-- lab: 93_limits -->
+
+> {{ icon.detail }} 程序里给两种初值各留了一份，叫 `wrong` 和 `best`。若机器还支持次正规数，零与这个正数之间还能挤下更小的正数，见 [numeric_limits 的几个边界值](https://learn.microsoft.com/en-us/cpp/standard-library/numeric-limits-class)。知道至少有一天的记录，用第一天的气温当初值也很好。
+
+<!-- append -->
+
 先别往下翻。`double` 8 个字节，`int` 4 个字节。请问刚才这个 `Point2` 一共占几个字节？
 
 ```cpp

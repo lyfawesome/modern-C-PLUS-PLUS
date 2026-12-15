@@ -1,6 +1,6 @@
 # 减法只要一行，`import` 怎么报了三种错？
 
-售票厅一共 12 个座位，卖掉 3 个，剩几个？
+一节车厢一共 12 个座位，卖掉 3 个，剩几个？
 
 ```cpp
 int remaining(int capacity, int booked) {
@@ -107,7 +107,14 @@ int remaining(int capacity, int booked) {
 }
 ```
 
-把 `count.cppm` 和 `main.cpp` **按顺序重新编译**。这回连链接器的面都没见着。
+把 `count.cppm` 和 `main.cpp` **按顺序重新编译**。
+
+```sh
+g++ -std=c++20 -fmodules -c count.cppm
+g++ -std=c++20 -fmodules -c main.cpp
+```
+
+第一句又顺顺当当地交出了一份 `.gcm`。第二句却过不去了，这回连链接器的面都没见着。
 
 ```text
 error: 'remaining' was not declared in this scope
@@ -119,7 +126,7 @@ error: 'remaining' was not declared in this scope
 
 ## 那么是谁替我先编 `count.cppm` 的？
 
-总不能指望同事都按我喜欢的顺序把文件名打出来。工程里给 `30_module` 登记了这两句。
+先把 `remaining` 前面的 `export` 补回去。总不能指望同事都按我喜欢的顺序把文件名打出来。工程里给 `30_module` 登记了这两句。
 
 ```cmake
 target_sources(30_module PRIVATE FILE_SET CXX_MODULES FILES 30_module/count.cppm)

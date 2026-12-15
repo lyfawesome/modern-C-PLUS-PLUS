@@ -82,6 +82,7 @@ constexpr std::array checks{
 第二行 `""` 是有结果，结果长度为零。第三行 `nullopt` 是没有结果，正好能把这两种情况分开。
 
 ```cpp
+int failed = 0;
 for (auto const& [start, length, expected] : checks) {
     if (slice("oak", start, length) != expected) {
         std::cerr << "unexpected slice at " << start << ", length=" << length << '\n';
@@ -89,11 +90,19 @@ for (auto const& [start, length, expected] : checks) {
     }
 }
 if (failed != 0) return 1;
+std::cout << checks.size() << " checks passed\n";
 ```
 
 <!-- lab: 28_testing -->
 
-跑完是 `5 checks passed`。先别高兴，把判断改回第一版加法，看看到底有没有人在阅卷。64 位环境中第五题报了
+跑完是 `5 checks passed`。先别高兴，把判断改回第一版加法，看看到底有没有人在阅卷。配套程序里 `s`、`pos`、`n` 分别叫 `input`、`offset`、`length`，把 `slice` 的函数体换成下面这两行。
+
+```cpp
+if (offset + length > input.size()) return std::nullopt;
+return input.substr(offset, length);
+```
+
+64 位环境中第五题报了
 
 ```text
 unexpected slice at 1, length=18446744073709551615
@@ -117,9 +126,16 @@ clang++ -std=c++20 -g -fsanitize=address -fno-omit-frame-pointer slice.cpp -o sl
 ./slice
 ```
 
-我用前一种方法又考了一遍，第五题换回加法，依旧只有我们写的 `unexpected slice`，AddressSanitizer 一声不吭。`substr` 确实只读了那两个字母，连一次越界访问都没有。你和用户说好要凑齐三个，它从哪儿知道这件事？
+把加法版拿来再考一遍。第五题依旧只有我们写的 `unexpected slice`，AddressSanitizer 一声不吭。`substr` 给出的是个指向 `ak` 的视图。连一个字母都不用复制，更没有越界读写。我们跟用户说好要凑齐指定的长度，AddressSanitizer 从哪儿知道这件事？
 
-最后别忘了，`string_view` 不拥有这串字母。`slice(std::string("oak"), 0, 3)` 就算过了上面五道题，分号以后那个临时 `string` 还是会销毁，留下来的视图不能接着读。
+最后，把 `slice` 改回正确版本，加上 `<string>`，再出一道题。
+
+```cpp
+auto r = slice(std::string("oak"), 0, 3);
+if (r) std::cout << *r;  // 错，视图已经悬空
+```
+
+`if (r)` 明明检查过了呀？它只能告诉你 `optional` 里面有个 `string_view`。第一行末尾的分号一过，临时的 `string` 就销毁了，视图还在，字母却没了。试着先写 `std::string word = "oak";`，再把 `word` 传给 `slice`。只要 `word` 活到打印完，中途也没做让视图失效的修改，这次就可以读。
 
 [Clang 的 AddressSanitizer 示例](https://clang.llvm.org/docs/AddressSanitizer.html) · [GoogleTest 教程中的失败报告](https://google.github.io/googletest/primer.html)
 

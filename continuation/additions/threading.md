@@ -18,7 +18,7 @@ std::cout << a + b;
 
 才写第一份多线程程序，已经编译出错了。连 `work(a)` 都能编译，为什么 `std::jthread t1(work, a)` 就不行？
 
-假如上面这个函数调用者先回去了，另一条线程才刚开始执行，那 `a` 还在吗？所以线程构造函数默认会把传进来的普通参数按值保存起来。调用时，准备把保存的那一份当右值传给 `work`，结果人家要的是个 `int&`。
+把 `work(a)` 拆开看。直接调用，`a` 是个左值，形参 `int& n` 正好能绑定它。交给线程时，构造函数默认把这个整数复制一份存起来。等新线程去调用 `work`，交出去的是那份副本的右值，`int&` 可不肯接。
 
 把 `int&` 改成 `int` 也能编过，你猜这两个人忙了半天能点出几个赞？0 个。各自在副本上加了 100 次，原来的 `a` 和 `b` 纹丝不动。
 
@@ -83,7 +83,9 @@ void erase(const std::string& name) {
 
 <!-- lab: 72_table -->
 
-两个线程各加 100 次。等它们都做完，`int saved = scores.get("小彭老师");`，接着删掉再查。`saved` 还是 200，重新查是 0。试试把返回类型改成 `int const&`？光是没找到时的那个 0 就麻烦了，更别提删掉以后谁来保管你的引用。
+两个线程各加 100 次。等它们都做完，`int saved = scores.get("小彭老师");`，接着删掉再查。`saved` 还是 200，重新查是 0。
+
+要是嫌拷贝一个 `int` 太贵，把返回类型改成 `int const&` 呢？再看一眼 `? 0 : it->second`。一边是字面量 0，另一边是表里的整数，条件表达式给出的是一个 `int` 值。即使找到了，返回的引用也会指向临时对象！把两种情况分开写，直接 `return it->second`，又得回答另一个问题，解锁以后同学把这一项删了怎么办？
 
 <!-- append -->
 
@@ -129,24 +131,54 @@ while (jobs.empty()) {
 这就更巧了，谁要往里面放东西，也得先拿你手里这把锁。你不等到有东西不放锁，他不拿到锁放不了东西。
 
 ```cpp
-std::unique_lock lock{mutex};
-bool ready = changed.wait(lock, stop, [&] {
-    return closed || !jobs.empty();
+std::mutex mutex;
+std::condition_variable_any changed;
+std::queue<int> jobs;
+bool closed = false;
+int total = 0;
+
+std::jthread worker([&](std::stop_token stop) {
+    for (;;) {
+        std::unique_lock lock{mutex};
+        bool ready = changed.wait(lock, stop, [&] {
+            return closed || !jobs.empty();
+        });
+        if (!ready || jobs.empty()) return;
+        int next = jobs.front();
+        jobs.pop();
+        lock.unlock();
+        total += next;
+    }
 });
-if (!ready || jobs.empty()) return;
-int next = jobs.front();
-jobs.pop();
-lock.unlock();
-total += next;
 ```
 
-这里用 `condition_variable_any`。条件不满足，`wait` 等待时把锁交出去。另一头在同一把锁下放进 4、7，写好 `closed = true`，解锁后 `notify_one()`。醒来的线程重新拿锁检查。就算程序开始时这三个值早都写好了，第一次检查就能通过，用不着再等一次通知。
+这里的 `changed` 是个 `std::condition_variable_any`，`stop` 是 `jthread` 调用这个 lambda 时传进来的停止令牌。`wait` 先调用最后那个 lambda 检查条件。还没关门，队列又空，才放开锁等着。等它醒来，会重新拿锁，再查一次条件。
+
+主线程这么干。
+
+```cpp
+{
+    std::lock_guard lock{mutex};
+    jobs.push(4);
+    jobs.push(7);
+    closed = true;
+}
+changed.notify_one();
+worker.join();
+std::cout << "total=" << total << '\n';
+```
+
+要是主线程动作太快，通知发出去了，工作线程连第一遍循环都还没进呢？通知是错过了，队列里的 4 和 7 又没跑。第一次检查就能通过，用不着再等一次通知。
 
 `closed` 都已经为真了，怎么还不退出？关门只是说以后不再放，刚放的两个数总得算完吧。第一次取 4，第二次取 7，第三次队列空了才退出。这里 `total` 只有这一条线程在加，主线程等它 `join` 以后才打印 11。
 
 <!-- lab: 24_queue -->
 
-再看没用上的 `!ready`。把条件改成 `[] { return false; }`，这下睡到明年也没戏了。主线程调用 `request_stop()`，这个接受 `stop_token` 的 `wait` 可以在条件仍不成立时返回 `false`，于是打印 `task ready=0`。`jthread` 析构时对还可连接的线程也会先请求停止再等它结束。工作函数要是压根不理停止请求，它还是得等。
+再看没用上的 `!ready`。单独做个实验，拿掉整个队列，把条件换成 `[] { return false; }`。这下睡到明年也等不到条件成立了。主线程也不送任务了，改成调用 `worker.request_stop()`。
+
+接到停止请求，带 `stop_token` 的 `wait` 再检查条件，仍然不成立，返回 `false`。下面的程序用 `<future>` 里的 `std::promise<bool>` 把这个结果传回来。工作线程调用 `result.set_value(ready)`，主线程在 `finished.get()` 那儿等到结果，打印 `task ready=0`。
+
+`jthread` 析构时对还可连接的线程也会先请求停止再等它结束。工作函数要是压根不理停止请求，它还是得等。
 
 <!-- lab: 24_stop -->
 

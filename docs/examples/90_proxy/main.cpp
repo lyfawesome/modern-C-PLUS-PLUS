@@ -16,4 +16,12 @@ int main()
     bool saved = b[0];
     b[0] = false;
     std::cout << "now " << j << " saved " << saved << '\n';
+
+    for (auto bit : b) bit = true;
+    std::cout << "auto " << b[0] << '\n';
+    b[0] = false;
+    for (bool bit : b) {
+        bit = true;
+        std::cout << "local " << bit << " array " << b[0] << '\n';
+    }
 }

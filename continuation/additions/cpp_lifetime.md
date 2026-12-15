@@ -45,7 +45,7 @@ int main()
 }
 ```
 
-咦，也没写 `= delete`，怎么能编？运行一看，一句“构造函数”，两句“析构函数”。难道他把 `a` 析构了两遍？
+只让 `a` 调了一次 `Class()`，又没给 `b` 专门写个构造函数。运行一看，一句“构造函数”，两句“析构函数”。难道他把 `a` 析构了两遍？
 
 `b` 也构造了，只不过他走的是编译器提供的拷贝构造函数，没负责印字。这个类只会印字，倒也无妨。把他的工作换成关闭文件试试。
 
@@ -60,16 +60,35 @@ struct File {
 
 上面连说两遍“必须删除”，当成接手一份陌生资源代码时先把门关上的办法，挺管用。语言上却完全可以允许移动，譬如移动时把原来那份置空；也可以允许拷贝，譬如给两份对象各自申请独立的资源。到底开放哪扇门，得看你能不能实现说好的语义。
 
+把刚才的 `struct File` 整个换掉。先在运行程序的目录里放个 `hello.txt`，空文件也行。
+
 ```cpp
+#include <cstdio>
+#include <memory>
+#include <utility>
+
 using File = std::unique_ptr<std::FILE, decltype(&std::fclose)>;
 
 File open()
 {
     return File{std::fopen("hello.txt", "r"), std::fclose};
 }
+
+int main()
+{
+    auto a = open();
+    if (!a) {
+        std::puts("cannot open hello.txt");
+        return 1;
+    }
+    auto b = std::move(a);
+    std::printf("a=%d b=%d\n", a != nullptr, b != nullptr);
+}
 ```
 
-这一版用 `<cstdio>` 和 `<memory>` 就够了。`auto a = open();` 先查 `if (!a)`，没打开就报错。成功后，`auto b = a;` 不让编，`auto b = std::move(a);` 才行，移完 `a` 为空，关文件的差事归 `b`。资源本身交给会做这件事的成员或者现成类型管理，连析构函数都用不着你写，这叫 Rule of Zero。可参看 [C++ Core Guidelines 的 C.20、C.21](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-zero)。
+打开成功，印出 `a=0 b=1`。`decltype(&std::fclose)` 是函数指针的类型。`open` 交出文件指针时，连将来要调用的关文件函数也一并交了出去。走到 `main` 末尾先析构 `b`，它调用一次 `std::fclose`。再轮到 `a`，里面已经空了，什么也不用关。把 `std::move(a)` 改成 `a`，这回编译器就不许你抄出第二份了。
+
+以后哪一个类需要管文件，给它添个这样的 `File` 成员就行。成员自己会关文件，外面的类连析构函数都用不着写，拷贝和移动也跟着成员的规矩走。这就是常说的零法则（Rule of Zero）。可参看 [C++ Core Guidelines 的 C.20、C.21](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-zero)。
 
 <!-- end: ## 虚类的析构函数必须是虚的 -->
 
@@ -114,7 +133,7 @@ delete p;    // 只编译看警告，别运行
 
 <!-- lab: 19_virtual -->
 
-这里的 `display` 拿 `Banner const &`，只管说话。真正要求我们把 `~Banner` 做成虚函数的是下面那一排 `unique_ptr<Banner>`。假如你设计的接口根本就不许外面通过基类删除，把基类析构写成 `protected` 且非虚也是一种办法，谁偏要 `delete p`，当场编译失败。见 [C.35 给的两种选择](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-dtor-virtual)和 [Alex 的基类析构实验](https://www.learncpp.com/cpp-tutorial/virtual-destructors-virtual-assignment-and-overriding-virtualization/)。
+这里的 `display` 拿 `Banner const &`，只管说话。真正要求我们把 `~Banner` 做成虚函数的是 `signs` 里那一排 `unique_ptr<Banner>`。假如你设计的接口根本就不许外面通过基类删除，把基类析构写成 `protected` 且非虚也是一种办法，谁偏要 `delete p`，当场编译失败。见 [C.35 给的两种选择](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#Rc-dtor-virtual)和 [Alex 的基类析构实验](https://www.learncpp.com/cpp-tutorial/virtual-destructors-virtual-assignment-and-overriding-virtualization/)。
 
 <!-- after: ## 临时变量的生命周期是一行 -->
 
@@ -128,13 +147,13 @@ pass(
 );
 ```
 
-反过来，把他和后面的打印挤在同一行。
+反过来，把案例里这三行换成下面一行。为了看清先后，我们特意多印一句 `next`。
 
 ```cpp
 pass(Class{'B'}); std::cout << "next\n";
 ```
 
-两次都是 `pass` 看见 B，B 析构，然后才轮到下一条语句。这里的“一行”，通常是指**一个完整表达式**。在这个例子里看第一个分号就行。临时对象作为引用实参交给 `pass`，可以活到包含调用的完整表达式结束。接下来两段代码都拿 `s` 去指一个临时字符串，哪一段真能把他留下来？第二段只用来分析，别拿去运行。
+第二版多出来的 `next` 排在 `-B` 后面。两次都是 `pass` 看见 B，B 析构，然后才轮到下一条语句。这里的“一行”，通常是指**一个完整表达式**。在这个例子里看第一个分号就行。临时对象作为引用实参交给 `pass`，可以活到包含调用的完整表达式结束。接下来两段代码都拿 `s` 去指一个临时字符串，哪一段真能把他留下来？第二段只用来分析，别拿去运行。
 
 <!-- end: ## 临时变量的生命周期是一行 -->
 

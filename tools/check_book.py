@@ -85,6 +85,7 @@ def main() -> int:
     linked = set()
     for directory in (EDITION / "additions", EDITION / "extensions"):
         for manuscript in sorted(directory.glob("*.md")):
+            local_cases = set()
             for line in manuscript.read_text(encoding="utf-8").splitlines():
                 if not line.startswith("<!-- lab:"):
                     continue
@@ -92,6 +93,9 @@ def main() -> int:
                 if marker is None or marker[1] not in registered:
                     errors.append(f"Unknown case marker in {manuscript.name}: {line}")
                     continue
+                if marker[1] in local_cases:
+                    errors.append(f"Repeated example in {manuscript.name}: {marker[1]}")
+                local_cases.add(marker[1])
                 linked.add(marker[1])
 
     for name in sorted(registered - linked):

@@ -13,8 +13,8 @@
 #include <iostream>
 using Site = std::source_location;
 Site naive() { return Site::current(); }
-Site right(Site where=Site::current()){return where;}
-int main(){
+Site right(Site where = Site::current()) { return where; }
+int main() {
     std::cout << naive().line() << " ";
     std::cout << naive().line() << " ";
     std::cout << right().line() << " ";
@@ -30,7 +30,9 @@ int main(){
 
 `Site` 是我给 `std::source_location` 取的短名字。`current()` 取得源代码位置，`line()` 读行号，`file_name()` 读文件名。你把 `current()` 写进 `naive` 的函数体，它当然老老实实地报告函数体里面那一行。
 
-`right` 多了个形参 `where`。调用 `right()` 时没给实参，就用等号右边的默认实参。`source_location::current()` **放在默认实参里有专门的规则**，这里得到的是使用这个默认实参的调用位置。为了看清数据往哪走，可以把最后两次调用想成在各自那一行亲手填了 `right(Site::current())`。
+`right` 多了个形参 `where`。调用 `right()` 时没给实参，就用等号右边的默认实参。对于**写在默认实参里的 `current()`**，标准特意建议编译器报告使用这个默认实参的调用位置。这里的第 9 和第 10 行就是这么来的。为了看清数据往哪走，可以把最后两次调用想成在各自那一行亲手填了 `right(Site::current())`。
+
+现在试着在 `main` 的第一条输出前面插一行空行。结果变成 `4 4 10 11`，只有后两个号码跟着走。
 
 这也解释了它为什么用不着等到出事再去翻调用栈。编译器编到第 9 行的时候，难道会不知道自己编到了第几行？
 
@@ -53,6 +55,11 @@ REPORT("stock too low");
 宏在用它的地方展开，终于有了想要的行号。C++20 里咱们把实参换成一个位置对象，就又能用普通函数了。
 
 ```cpp
+struct Report {
+    std::string_view message;
+    Site site;
+};
+
 Report report(std::string_view message,
               Site site = Site::current()) {
     return {message, site};
@@ -64,7 +71,7 @@ Report report(std::string_view message,
 ```cpp
 constexpr auto call_line = __LINE__ + 1;
 const auto note = report("stock too low");
-std::cout << (note.site.line() == call_line);
+std::cout << "at caller=" << (note.site.line() == call_line) << '\n';
 ```
 
 上一行预报下一行的号码，下一行真的调用。实验输出 `at caller=1`。把返回句换成 `return {message, Site::current()};`，结果立刻变成 `at caller=0`。收到的 `site` 都装好了，你非要临走又查一次。
@@ -108,7 +115,13 @@ auto b = stock(2);
 
 这回让最外层的 `stock` 接收调用位置，再明明白白交给里层。`report` 的第二个实参已经填了，默认的 `current()` 自然用不上。
 
-在下面这份源文件里，`main` 分别在第 31 和 33 行调用这两个函数。我把两条记录里的行号打出来，得到 20 和 33。第 20 行就是 `wrong` 里面那句。自动检查只关心它们指没指回 `main`，所以印的是
+想看得更清楚，在下面完整例子的 `main` 末尾补一句。
+
+```cpp
+std::cout << a.site.line() << ' ' << b.site.line() << '\n';
+```
+
+只在末尾加，前面的行号就不会动。`main` 分别在第 31 和 33 行调用这两个函数。你会看到 `20 33`，第 20 行就是 `wrong` 里面那句。原来那两行输出只检查行号跟 `main` 里的调用对不对得上。
 
 ```text
 left=3 caller=0

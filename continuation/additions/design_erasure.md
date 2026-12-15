@@ -109,19 +109,27 @@ for (auto& f : funcs)
     std::cout << f(5) << '\n';
 ```
 
-第二次的 `f(5)` 先进入 `Rule::operator()`，从 `p` 找到装 `add` 的那一版 `Model`，它的 `apply` 又调了成员 `f(5)`，这才算出 `3 + 5`。写循环的人一路只见过 `Rule` 这一个类型。所谓**类型擦除**，擦就擦在这里。要是连里面的 `Model` 都忘了 `F` 是谁，最后那句由谁去加三呢？
+`funcs.emplace_back(add)` 做了什么？它在数组末尾直接构造一个 `Rule`。构造函数从实参推导出 `F` 是 `add` 的闭包类型，申请一个 `Model<F>`，把闭包存进去。交给 `p` 保管的却是个指向基类的指针。
+
+现在轮到第二次 `f(5)`。这个 `f` 是数组里的 `Rule`，所以先进入 `Rule::operator()`。`p->apply(5)` 通过虚函数找到刚才那一版 `Model`。里面还有个同名的 `f`，这回才是货真价实的闭包，算出 `3 + 5`。
+
+把 `add` 换成减三，主循环里哪一行要跟着改？一行也没有。写循环的人只见过 `Rule` 这一个类型。所谓**类型擦除**，擦就擦在这里。
 
 ### 再给你一个 `std::function` 装不下的
 
 ```cpp
-auto add = [p = std::make_unique<int>(3)](int i) {
-    return i + *p;
+auto make_add = [] {
+    return [p = std::make_unique<int>(3)](int i) {
+        return i + *p;
+    };
 };
 
-Rule owning{std::move(add)};
+Rule owning{make_add()};
 Rule next{std::move(owning)};
-std::cout << next(5);   // 8
+std::cout << next(5) << '\n';   // 8
 ```
+
+这里有两层 lambda。调用外层 `make_add()`，每回都新建一个装着 3 的 `int`，把管理它的 `unique_ptr` 交给内层闭包。调用内层闭包才做加法。
 
 把构造 `next` 时的 `std::move(owning)` 换成 `owning`。这次要求复制一个 `Rule`，可 `Rule` 唯一的成员是个 `unique_ptr`，复制构造函数被删了。要是肯给 `Interface` 添个 `clone` 呢？轮到复制真正的闭包时，还会碰上里面那个 `unique_ptr<int>`。
 
@@ -130,8 +138,9 @@ std::cout << next(5);   // 8
 这回再看看标准库的选择。
 
 ```cpp
-std::function<int(int)> a = std::move(add);           // 单独试这一行，编译失败
-std::move_only_function<int(int)> b = std::move(add); // C++23，另起一次试验
+// std::function<int(int)> a = make_add();     // 取消注释，编译失败
+std::move_only_function<int(int)> b = make_add();  // C++23
+std::cout << b(5) << '\n';                        // 8
 ```
 
 即使你保证只移动进去这一次，别人照样能写 `auto copy = a;`。所以 [`std::function` 要求里面的对象可复制](https://eel.is/c++draft/func.wrap.func.con)。只需移动时，C++23 有了第二种写法。用完把 `b` 移给别人，想再调它，记得先 `if (b)`。上面手写的 `Rule` 在空的时候主动抛异常，[`move_only_function` 则要求调用前有目标](https://eel.is/c++draft/func.wrap.move.inv)。

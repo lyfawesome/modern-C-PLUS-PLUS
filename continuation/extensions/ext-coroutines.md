@@ -104,7 +104,26 @@ close
 out of scope
 ```
 
-这回证据齐了。
+现在把 `break;` 注释掉再跑一遍。多出来的可不止一句 `found 7`。
+
+```text
+ready
+read 4
+read 5
+found 5
+read 6
+read 7
+found 7
+read 8
+end of file
+close
+out of loop
+out of scope
+```
+
+第 8 页又没搜到，干吗还读它？你知道全书只有两个结果，循环可不知道。得再找一趟，直到翻完第 8 页，才知道真没了。这一趟把函数跑到了末尾，局部对象 `file` 也就当场析构了。
+
+再看刚才有 `break` 的那一趟。
 
 调用 `hits` 以后先印 `ready`，一页都还没查。范围 `for` 开始取迭代器，才读第 4 页，没找到，接着读第 5 页。查找函数停在 `co_yield`，外面拿到 5，`break` 走人。
 
@@ -145,7 +164,17 @@ while (const auto value = steps.next()) {
 
 `next()` 返回 `std::optional<int>`，有值就用，没有就退出。要给上次停下的函数打个招呼，`Steps` 里得留一个协程句柄 `handle_`。函数的参数、跨暂停点还要用的局部状态，以及一个叫 promise 的对象，都能随协程帧一起保存。
 
-我们在 `Steps::promise_type` 里留一格整数。
+那 `steps` 是谁造出来的？翻到完整例子的 `Steps::promise_type` 里，先看这一小段。
+
+```cpp
+Steps get_return_object() noexcept {
+    return Steps{Handle::from_promise(*this)};
+}
+```
+
+这里的 `*this` 就是这次调用的 promise 对象。`Handle` 是 `std::coroutine_handle<promise_type>` 的简写，`from_promise` 找到对应的协程句柄。编译器安排调用 `get_return_object()`，于是外面拿到一个保存着这个句柄的 `Steps`。以后你叫 `steps.next()`，它就知道该恢复哪一次调用了。
+
+还差一件事。外面怎么知道这回查到了几？咱们在同一个 promise 对象里留一格整数。
 
 ```cpp
 int current{};
@@ -187,7 +216,7 @@ co_await std::suspend_always{};
 co_yield first + 2;
 ```
 
-我只在中间歇了一下。结果打印 `5 5 7 done`。
+在前面的完整例子里改 `checkpoints`，保留末尾的 `co_return;`。我只在中间歇了一下，怎么依次印出了 `5`、`5`、`7`、`done`？
 
 第二次暂停没经过 `yield_value`，根本没有新整数。咱们却把“恢复后还没结束”当成了“刚交了一个整数”。原来 `next()` 能用，全靠约好**中途只在交出结果时暂停**。标准库 `generator` 的 promise 干脆不让你随便在里面写这种 `co_await`。
 

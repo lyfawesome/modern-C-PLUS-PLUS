@@ -6,15 +6,17 @@ Windows 下可以用 `where.exe nvcc` 看选中了哪一套。缺某个 CUDA 运
 
 <!-- end: #### CUDA C++ 版本 -->
 
-拿 `std::vector<int>` 做个区分。你在 CPU 上写 `std::vector<int> a(5);`，再给它的构造函数加上 `constexpr`，`a.data()` 指着的那块内存就自动搬到显卡上去了？当然没有。
+从 C++20 起，`std::vector` 好些构造函数已经标上了 `constexpr`。那我在主机上写一句 `std::vector<int> a(5);`，`a.data()` 指着的那块内存就自动搬到显卡上去了？当然没有。
 
 要分开看两件事。一个函数能否参与常量求值，和能否在设备上拿运行时数据调用它，是不同的问题。后者还得看设备编译器和所用库有没有对应实现。也不能因为某个容器的成员标了 `constexpr` 就推断它可以在内核中任意使用。下面把容器留在主机上，内核只拿设备指针和长度。
 
 <!-- end: #### CMake 配置总结 -->
 
-其中选编译器的时机确实要早，启用 CUDA 的时候就得能找到 `nvcc`。可是“用哪一版语言”还能单独给一个目标设。试试在 `project` 之后写。
+选编译器的时机确实要早。这里用 NVIDIA 的工具链，启用 CUDA 的时候就得能找到 `nvcc`。可是“用哪一版语言”还能单独给一个目标设。把配套的 `main.cpp`、`device.cu` 拷到一个空目录，旁边新建一份 `CMakeLists.txt`。
 
 ```cmake
+cmake_minimum_required(VERSION 3.25)
+project(double_demo LANGUAGES CXX CUDA)
 add_executable(twice main.cpp device.cu)
 set_target_properties(twice PROPERTIES
     CXX_STANDARD 20
@@ -56,7 +58,9 @@ __global__ void double_values(int* output, const int* input, int count) {
 double_values<<<1, 5>>>(out, in, 5);
 ```
 
-`threadIdx.x` 从 0 到 4，各人觉得自己只干了一次乘法，合起来恰好干完。那有一百万个数呢，往第二个尖括号参数里写一百万？一个块里的线程数有上限。我们先假装上限只有 4，分两块。
+`<<<1, 5>>>` 里前一个数是块数，后一个数是每块的线程数。圆括号里的 5 才是传给 `count` 的元素个数。恰好这回两个 5 一样大，`threadIdx.x` 从 0 到 4，各人干一次乘法就完事了。
+
+那有一百万个数呢，往第二个尖括号参数里写一百万？一个块里的线程数有上限。回到刚才那五个数。我们先假装上限只有 4，分两块。先在纸上算算下面这句，别急着运行。
 
 ```cuda
 double_values<<<2, 4>>>(out, in, 5);
@@ -135,5 +139,15 @@ check(cudaMemcpy(output, result.get(), bytes, cudaMemcpyDeviceToHost), "download
 <!-- lab: 34_cuda -->
 
 本例用四个线程一块是为了在纸上把下标写完。这里实跑了 CPU 对照和编号程序，设备版列的是预期结果，未在 GPU 上运行。要实跑，需有可用的 NVIDIA GPU、驱动、CUDA Toolkit 和配套主机编译器。
+
+如果你用全书的配套工程，先回到全书根目录。默认构建怕没有显卡的同学交不了作业，特意把 `34_cuda` 关了。装好 Ninja 后，可以这样单独打开它，顺便核对三份输出。
+
+```sh
+cmake -S . -B build/gpu -G Ninja -DCPP_BOOK_CUDA=ON
+cmake --build build/gpu --target 34_cpu 73_blocks 34_cuda
+ctest --test-dir build/gpu -R "^(34_cpu|73_blocks|34_cuda)$" --output-on-failure
+```
+
+如果用的是上面自己新建的三文件小工程，目标就叫 `twice`。在那个目录运行 `cmake -S . -B build -G Ninja`、`cmake --build build`，再执行 `./build/twice`，应当依次打印 2、4、6、8、10，每行一个数。
 
 [小彭老师的现代 CUDA 课程](https://www.bilibili.com/video/BV1ndhCzXEXm/) · [Mark Harris 从循环推到 CUDA 内核](https://developer.nvidia.com/blog/easy-introduction-cuda-c-and-c/) · [NVIDIA 的线程编号示例](https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html) · [运行时错误查询](https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__ERROR.html)

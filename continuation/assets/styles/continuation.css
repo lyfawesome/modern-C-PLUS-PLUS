@@ -89,4 +89,15 @@ img {
 @media (max-width: 575px) {
     h1 { font-size: 1.8rem; }
     h2 { font-size: 1.45rem; }
+    [role="main"] table :is(th, td) {
+        padding: .4rem .35rem;
+        font-size: .91rem;
+    }
+    [role="main"] table th,
+    [role="main"] table code {
+        white-space: nowrap;
+    }
+    [role="main"] table code {
+        padding-inline: .1rem;
+    }
 }

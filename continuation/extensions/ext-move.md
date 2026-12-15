@@ -45,7 +45,14 @@ std::cout << "cancelled, album " << album->number << '\n';
 
 等一下，进函数**以前**就已经 `move(album)` 了！取消分支连一句代码都没写，凭什么还能从 `album` 里把照片读出来？
 
-跑一下。再点一次删除，这回同意，最后点撤销。
+先把开头那两句赋值收起来，咱们从 `album` 里有照片、`bin` 里没照片开始。接着刚才点取消的代码，再点一次删除，这回同意，最后点撤销。
+
+```cpp
+discard(std::move(album), bin, true);
+std::cout << "album empty=" << !album << ", bin " << bin->number << '\n';
+album = std::move(bin);
+std::cout << "restored " << album->number << ", bin empty=" << !bin << '\n';
+```
 
 ```text
 preview 42
@@ -115,11 +122,15 @@ copied.labels.front() = "south";
 
 Batch moved = std::move(original);
 original.labels = {"spare"};
+std::cout << copied.labels.front() << ' ' << moved.labels.front()
+          << ' ' << original.labels.front() << '\n';
 ```
 
 打印三份标签的第一项，得到 `south north spare`。第一句拷贝让你放心地在副本上改字。第二次拿 `original` 初始化 `moved`，调用编译器为 `Batch` 生成的移动构造函数，它逐个移动成员。这次恰好只有一个 `vector`。
 
-这里刻意先给原容器重新赋值，再去读 `front()`。移后的标准库对象通常仍然有效，具体值未指定，不能不管三七二十一就去读第一项。想读时先问 `empty()`。
+你问原先那个 `vector` 到底有没有被清空。刚才的输出可回答不了你，`spare` 是我后来塞进去的！要看你这份实现的结果，得在重新赋值**以前**插一句 `std::cout << original.labels.empty() << '\n';`。
+
+移动过的标准库对象，除非另有规定，仍然有效，具体值未指定。不能不管三七二十一就去读第一项。想读时先问 `empty()`。
 
 倒退到 C++98，没得 `move`，我会这么写。
 
@@ -134,9 +145,19 @@ moved.labels.swap(original.labels);
 
 ## 最后，哪儿能省掉一次移动？
 
-把拷贝构造、移动构造统统删掉，试试以下两种返回方法。
+咱们再造一个哪儿也搬不去的类。把拷贝构造、移动构造统统禁掉，试试以下两种返回方法。每次只留一条 `return`。
 
 ```cpp
+class Marker {
+public:
+    explicit Marker(int value) : value_{value} {}
+    Marker(const Marker&) = delete;
+    Marker(Marker&&) = delete;
+    int value() const { return value_; }
+private:
+    int value_;
+};
+
 Marker make_marker() {
     return Marker{42};             // C++17 起可以
     // return std::move(Marker{42});  // 反而不行
@@ -145,7 +166,7 @@ Marker make_marker() {
 
 第一种写法里，`Marker{42}` 是与返回类型相同的纯右值，直接在结果对象的位置构造。压根用不着先造一份再搬过去。第二种非要拿个引用指着这份临时对象，再从它初始化结果。GCC 这回连建议都写好了，`remove 'std::move' call`。接着报错，`Marker::Marker(Marker&&)` 被删了。
 
-> {{ icon.tip }} 别把这里换成 `Marker m{42}; return m;` 当成同一道题。对有名字的局部变量，编译器可以省略这次构造，语言没有给出前一种保证。
+> {{ icon.tip }} 别把这里换成 `Marker m{42}; return m;` 当成同一道题。对有名字的局部变量，编译器可以省略这次构造，语言没有给出前一种保证。这里连移动构造都禁掉了，写 `return m;` 照样过不了编译。
 
 <!-- lab: 10_moves -->
 

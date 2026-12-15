@@ -31,7 +31,7 @@ int* pc = pb - 1;   // 可以，又回来了
 
 所以开头那道题的错误发生在 `*pb = 9`。到了这里已经是未定义行为，再追问 `return b` 只能在 5 和 9 里选一个，编译器可没参加这场单选考试。
 
-## 那怎么写才能保证一个是 5，一个是 9？
+## 那怎么写才能保证第二个数从 5 变成 9？
 
 先改调用，再改接口。
 
@@ -58,7 +58,9 @@ modify(one);    // 编译出错
 modify(&a);     // 编译出错
 ```
 
-`<span>` 里的 2 在类型上。传内置数组时，编译器知道数组有多长。要是非要自己写 `std::span<int, 2>{&a, 2}` 呢？那是你亲口保证从 `&a` 开始有两个元素，构造视图不会帮你补上缺的那一个。
+`std::span<int, 2>` 里的 2 是类型的一部分。传内置数组时，编译器知道数组有多长。那传 `int three[]{4, 5, 6};` 呢？照样编译出错！我们写的是“正好两个”。如果打算只改前三个数中的第二个，可以明说 `modify(std::span{three}.first<2>())`。
+
+要是非要自己写 `std::span<int, 2>{&a, 2}` 呢？那是你亲口保证从 `&a` 开始有两个元素。这个保证是假的，构造视图时就已经违反了前提。
 
 [指针的加减法](https://eel.is/c++draft/expr.add) · [span 的构造条件](https://eel.is/c++draft/span.cons)
 
@@ -96,17 +98,20 @@ std::cout << values[1];         // 9
 int payload = 0;
 std::atomic<bool> ready{false};
 
-// 写线程
-payload = 42;
-ready.store(true, std::memory_order_release);
-ready.notify_one();
+std::jthread writer([&] {
+    payload = 42;
+    ready.store(true, std::memory_order_release);
+    ready.notify_one();
+});
 
-// 读线程
+// 主线程接着读
 while (!ready.load(std::memory_order_acquire)) {
     ready.wait(false, std::memory_order_relaxed);
 }
 std::cout << payload;
 ```
+
+`wait(false, ...)` 里的 `false` 是“等它变成假”吗？刚好读反了。它说的是“值还是 `false` 就等着”。碰巧写线程在 `load` 和 `wait` 两句之间就干完了，`wait` 一看已经是 `true`，也就不用睡了。
 
 `payload` 也是普通 `int`，凭什么这次就敢读？
 
@@ -124,7 +129,7 @@ ready.wait(false, std::memory_order_acquire);
 
 ## 只管自己就够了的原子变量
 
-两条线程各数 100 次，猜猜为什么不这样写。
+门口放一个 `std::atomic<int> visitors{0};`，东西两扇门各有一位同学负责计数，每边都进了 100 个人。每来一个人，照下面这样加一，总数能少吗？
 
 ```cpp
 auto n = visitors.load(std::memory_order_relaxed);

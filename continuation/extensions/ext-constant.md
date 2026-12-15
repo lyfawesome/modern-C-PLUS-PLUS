@@ -41,10 +41,15 @@ static_assert(boxes_for(7) == 2);
 我们给函数写了 `constexpr`。仓库偏要等到晚上关门时才告诉你还剩几个苹果。难道要再抄一遍，删掉 `constexpr`，专门供晚上使用？
 
 ```cpp
-std::cout << boxes_for(remaining);
+int main() {
+    int remaining{};
+    if (std::cin >> remaining && remaining >= 0) {
+        std::cout << boxes_for(remaining);
+    }
+}
 ```
 
-直接调。`constexpr` 函数允许参加常量求值。刚才 `static_assert` 要求当场算出答案，它能算。普通调用没提这个要求，它同样能用。
+直接调。键盘输入 `7`，同样得到 `2`。`constexpr` 函数允许参加常量求值。刚才 `static_assert` 要求当场算出答案，它能算。普通调用没提这个要求，它同样能用。
 
 把函数头改成 `consteval int boxes_for(int items)` 再试一次。编译器指着晚上的调用说
 
@@ -66,6 +71,8 @@ consteval int declared_capacity(int rows) {
 constexpr int opening = declared_capacity(4);
 ```
 
+把上面定义 `opening` 的那一行换成下面两行。特意把左边的 `constexpr` 也去掉，免得冤枉它。
+
 ```cpp
 int rows = 4;
 int opening = declared_capacity(rows);  // 编译错误
@@ -79,19 +86,22 @@ int opening = declared_capacity(rows);  // 编译错误
 
 ## 开门时一样，关门时可不一样
 
-咱们把货架摆满。容量是 24，库存也是 24，干脆一起写成常量？
+先把读键盘的那段 `main` 收起来。咱们把货架摆满。容量是 24，库存也是 24，干脆一起写成常量？
 
 ```cpp
 constexpr int remaining = declared_capacity(4);
 ```
 
-第一批顾客进门，程序在这里宣布歇业。
+第一批顾客买走 19 个。可惜程序连编译这一关也过不了。
 
 ```cpp
-remaining -= sold;  // error: assignment of read-only variable 'remaining'
+int main() {
+    int sold = 19;
+    remaining -= sold;  // error: assignment of read-only variable 'remaining'
+}
 ```
 
-库存只需要**初值**在程序的静态初始化阶段就准备好。生意开始以后，巴不得它天天变。C++20 另给了一个词，恰好只管这件事。
+库存只需要**初值**在程序的静态初始化阶段就准备好。生意开始以后，巴不得它天天变。C++20 另给了一个词，恰好只管这件事。把外面那句定义和刚才的 `main` 一起换掉。
 
 ```cpp
 constinit int remaining = declared_capacity(4);  // 放在函数外
@@ -116,7 +126,7 @@ int rows = 4;
 constinit int remaining = rows * 6;
 ```
 
-这次不调立即函数了，照样报 `does not have a constant initializer`。删掉 `constinit` 才能过。可见将来有人换个初始化方法，它还能守着这个变量。倒退回 C++17，把 `consteval` 换成 `constexpr`，删掉 `constinit`，原来的数字照印，只少了这两处检查。
+这次不调立即函数了，照样报 `does not have a constant initializer`。删掉 `constinit` 能过。保留 `constinit`，给 `rows` 加回那个 `const`，也能过。可见将来有人换个初始化方法，它还能守着这个变量。倒退回 C++17，把 `consteval` 换成 `constexpr`，删掉 `constinit`，原来的数字照印，只少了这两处检查。
 
 <!-- lab: 18_constant -->
 

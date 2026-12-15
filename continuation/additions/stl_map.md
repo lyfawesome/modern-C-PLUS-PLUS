@@ -39,7 +39,7 @@ std::cout << rules["pass"](ming) << '\n';      // 1
 std::cout << rules["excellent"](ming) << '\n'; // 0
 ```
 
-第一对中括号取出函数对象，后一对小括号才调用。故意把 `"pass"` 拼成 `"pas"`，再看看表里一共有几条校规。
+第一对中括号取出函数对象，后一对小括号才调用。现在保留刚才那两句，在 `main` 里接着写。故意少打一个 s，这回得把调用也放进 `try` 里面。
 
 ```cpp
 try {
@@ -63,7 +63,15 @@ auto reward = [&](std::string const &name, Student const &s) {
 };
 ```
 
-`reward("pass", ming)` 发花，`reward("excellent", ming)` 不发，`reward("pas", ming)` 报未知。最后一种情况和“某项评选没通过”是两码事，别让小明背老师拼写错误的锅。
+```cpp
+reward("pass", ming);       // flower for Ming
+reward("excellent", ming);  // 没有输出
+reward("pas", ming);        // unknown rule
+```
+
+想想看，这个 `"pas"` 到底找到了没有？
+
+要是刚才故意拼错的那段 `try` 还留着，找到了！`it != rules.end()`，可是 `it->second` 是那个空函数，第二道检查拦住了它。把整段 `try`、`catch` 删掉再运行，表里压根没有 `"pas"`，第一道检查就拦住了它。`||` 左边既然已经成立，右边也就不会去碰那个不能解引用的 `end()`。两回都印 `unknown rule`。“评选项目有问题”和“某项评选没通过”是两码事，别让小明背老师拼写错误的锅。
 
 同样装着函数对象，下面的 `vector` 从头到尾挨个叫，得到两条广播。今天换成 `map`，才可以凭老师交来的名字单点一位。要是名单从来都得全跑一遍，这个名字也没人查，我就懒得建这棵树了。
 
@@ -103,7 +111,7 @@ if (auto p = std::get_if<int>(&row.at("score")))
 
 <!-- after: ### map 和 string_view 结合使用透明查找案例 -->
 
-有位同学连界面也不要，在输入框里写了一句 `score>=60`。我们打算取出开头的 `score` 去查表。
+有位同学嫌菜单点起来麻烦，直接在输入框里写了一句 `score>=60`。我们打算取出开头的 `score` 去查表。
 
 ```cpp
 std::string query = "score>=60";
@@ -113,6 +121,8 @@ std::cout << key.data() << '\n'; // score>=60
 ```
 
 哎，`key.data()` 是个地址，按 C 字符串打印时会一直读到 `'\0'`。这里那个结束标记恰好在 60 后面，根本没有在第 5 个字符后面给你专门插一个。碰上别的视图，后面还未必有能合法读到的结束标记。
+
+保留上节的 `Field` 和 `ming`，把原来定义 `row`、加分的那几句一起换掉。这次只查分。
 
 ```cpp
 std::map<std::string, Field, std::less<>> row{
@@ -243,11 +253,11 @@ cache.try_emplace(source, compile(source));
 
 这是专门留给认真读过前面 `try_emplace` 一节的同学的一道陷阱题。假定这里 `source` 是 `std::string`。已经有这个键，保证不会再往里面造一个函数对象。那 `compile` 究竟调没调？
 
-**进 `try_emplace` 的门以前，参数就得先准备好。** 给 `compile` 加一句打印。运行下面这个程序，再把整个查找和 `if` 换成 `auto it = cache.try_emplace(std::string(source), compile(source)).first;`，数数 `compile score>=60` 印了几遍。
+**进 `try_emplace` 的门以前，参数就得先准备好。** 下面的程序已经在 `compile` 开头加了打印。先原样跑一次，再到 `match` 里面，把 `auto it = cache.find(source);` 和紧跟着的 `if` 整段换成 `auto it = cache.try_emplace(std::string(source), compile(source)).first;`，数数 `compile score>=60` 印了几遍。
 
 <!-- lab: 63_registry -->
 
-合法的那句只编译了一遍。第一次小明 59，得 0。查完卷变 60，还是原来那条规则，得 1。缓存的是规则，缓存判定结果可就害苦他了。最后那条 `score>=60?` 的数字部分倒读出来了，可惜 `from_chars` 停在问号前面。是 `compile` 发现 `p != end`，主动抛了 `std::invalid_argument`。还没走到插入那句，所以最后印 `rules 1`。换成那句看似更短的写法，相同的规则也会编译两遍。
+原版第一行光秃秃的 `59` 是 `fields` 查出来的分数，缓存还没出场。往下看，`compile score>=60` 这一整行只出现了一遍。第一次小明 59，得 0。查完卷变 60，还是原来那条规则，得 1。缓存的是规则，缓存判定结果可就害苦他了。最后那条 `score>=60?` 的数字部分倒读出来了，可惜 `from_chars` 停在问号前面。是 `compile` 发现 `p != end`，主动抛了 `std::invalid_argument`。还没走到插入那句，所以最后印 `rules 1`。换成那句看似更短的写法，两次查合法规则都会先调用 `compile`。第二次造出来的函数连用都没用上，`try_emplace` 一看表里已经有了，仍旧把老的那份交给你。两版末尾都是 `rules 1`，光数表里有几项可抓不住这次白忙活。
 
 再问一句，如果以后允许写 `score>=及格线`，而及格线由各科老师另行指定，拿字符串做键还够吗？有人把 60 固化进了闭包，有人规定体育只要 50，把两门课算成同一条规则就错了。要么连当时采用的门槛一起放进键，要么把门槛留到调用时再传进去。
 

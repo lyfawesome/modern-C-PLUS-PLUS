@@ -17,6 +17,7 @@ bool qualified(T... scores) {
 把每次查过的分数打印一下，免得有人说老师没给他查。再给 `std::cout` 发个 `std::boolalpha`，让它把真假打印成 `true` 和 `false`。
 
 ```cpp
+std::cout << std::boolalpha;
 std::cout << qualified(80, 59, 100) << '\n';
 std::cout << qualified(80, 60, 100) << '\n';
 std::cout << qualified() << '\n';
@@ -60,7 +61,7 @@ return pass(80) && (pass(59) && pass(100));
 return sizeof...(scores) != 0 && (pass(scores) && ...);
 ```
 
-`sizeof...(scores)` 数的是有几个参数。别把那个省略号漏了，`sizeof(int)` 问的是占几个字节，完全是两回事。
+把 `qualified` 里的 `return` 换成这一句，再跑一次。前两行一字没变，第三行变成了光秃秃的 `false`。`sizeof...(scores)` 数的是有几个参数。一个也没有，左边的 `0 != 0` 就已经是假了。别把那个省略号漏了，`sizeof(int)` 问的是占几个字节，完全是两回事。
 
 ## 既然这么聪明，帮我把总分也算一下
 
@@ -79,7 +80,7 @@ auto total(T... scores) {
 
 <!-- lab: 92_pack -->
 
-### 不敢碰空数组的第一项，怎么敢随便求和？
+## 总分可以从零算起，第一门成绩也能填零吗？
 
 ```cpp
 template<class T, std::size_t N>
@@ -89,7 +90,15 @@ T first_or(const std::array<T, N>& a, T fallback) {
 }
 ```
 
-刚才算总分，没成绩就从 0 开始。现在我想看看第一门得了几分，没成绩时还拿 0 来糊弄我？人家考了个零蛋，好歹是去考了呀。调用者决定用 −1 表示缺考，传进去就好。数组长度 `N` 写在类型里，编译时就知道。对 `std::array<int, 0>` 实例化，取第一项的分支直接丢掉。下面两只数组分别得到 5 和 −1，最后再让空参数包算一遍总分，仍然是 0。
+刚才算总分，没成绩就从 0 开始。现在我想看看第一门得了几分，没成绩时还拿 0 来糊弄我？人家考了个零蛋，好歹是去考了呀。调用者决定用 −1 表示没有成绩，传进去就好。数组长度 `N` 写在类型里，编译时就知道。对 `std::array<int, 0>` 实例化，取第一项的分支直接丢掉。
+
+```cpp
+const std::array seats{5, 9};
+const std::array<int, 0> none{};
+std::cout << first_or(seats, -1) << ' ' << first_or(none, -1) << '\n';  // 5 -1
+```
+
+完整例子借了两组余票数来试这两个函数。把 `seats` 里的 5 改成 0，再跑一次。这回印出 `0 -1`。第一站没票，和表里连一个站都没有，总算分开了。
 
 <!-- lab: 16_templates -->
 

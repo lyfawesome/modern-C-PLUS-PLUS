@@ -7,6 +7,8 @@ std::vector<int> a{80, 58, 59, 90};
 for (std::size_t i = 0; i < a.size(); ++i)
     if (a[i] < 60)
         a.erase(a.begin() + i);
+for (int n : a) std::cout << n << ' ';
+std::cout << '\n';
 ```
 
 ```text
@@ -29,8 +31,13 @@ for (std::size_t i = 0; i < a.size(); ++i)
 
 ```cpp
 bool failed(int score) { return score < 60; }
+```
 
+把 `failed` 定义在 `main` 外面。回到 `main`，用下面两行替掉刚才删除元素的循环，打印的循环留着。
+
+```cpp
 auto count = std::erase_if(a, failed);
+std::cout << count << '\n';
 ```
 
 换回最初那四个分数，C++20 这么一句，`a` 里剩下 80 和 90。`count` 是 2。
@@ -65,11 +72,12 @@ std::cout << a.size() << ' ' << last - a.begin();  // 4 2
 a.erase(last, a.end());
 ```
 
-把 `last` 这个中间变量省略掉，便是你经常在古代代码里看见的那一长串 `a.erase(std::remove_if(a.begin(), a.end(), failed), a.end());`。难怪有人把最后一个 `a.end()` 忘了。少写它，调用的就是只删一个元素的重载。一个人都没挂科时，`last` 恰好就是 `end()`，你还想删谁？
+把 `last` 这个中间变量省略掉，便是你经常在古代代码里看见的那一长串 `a.erase(std::remove_if(a.begin(), a.end(), failed), a.end());`。难怪有人把最后一个 `a.end()` 忘了。少写它，调用的就是只删一个元素的重载。一个人都没挂科时，`last` 恰好就是 `end()`，你还想删谁？`a.erase(a.end())` 的行为没有定义。倒是 `a.erase(a.end(), a.end())` 完全合法，指定的区间是空的，什么也不用删。
 
 ## 我偏要一个个删呢？
 
 ```cpp
+a = {80, 58, 59, 90};
 for (auto it = a.begin(); it != a.end(); ) {
     if (failed(*it))
         it = a.erase(it);
@@ -78,7 +86,7 @@ for (auto it = a.begin(); it != a.end(); ) {
 }
 ```
 
-`vector` 在这里删掉一个元素，从那个位置起的迭代器，包括原来的 `end()`，全都失效了。`erase` 特意把新的下一位还给你。刚刚删掉 58，接过来的 `it` 就指着 59。删的是最后一位，接过来的就是新的 `end()`。这时候你再自作主张给他加一次一，那就不光是放过一个 59 的问题了。
+`vector` 在这里删掉一个元素，从那个位置起的迭代器，包括原来的 `end()`，全都失效了。`erase` 特意把新的下一位还给你。刚刚删掉 58，接过来的 `it` 就指着 59。删的是最后一位，接过来的就是新的 `end()`。这时候再 `++it`，就把尾后迭代器又往后推了一步，行为同样没有定义。所以你看，`for` 的第三格特意空着，只有保留当前同学时才轮到 `++it`。
 
 这种删法有时很费劲。假设全班一万个人都没及格，每删掉第一位，后面一大排都得往前挪一次。老师说让我交一张白纸，你倒好，忙活了半天，光挪人就挪了将近五千万次。
 

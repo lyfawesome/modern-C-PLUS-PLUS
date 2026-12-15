@@ -30,6 +30,14 @@ void draw(const Player& player)
 
 int main()
 {
+    int x = 2;
+    for (char key : std::string{"DDD"}) {
+        if (key == 'D') ++x;
+    }
+    std::string row(5, '.');
+    row.at(std::clamp(x, 0, 4)) = '@';
+    std::cout << row << " x=" << x << '\n';
+
     Player player;
     draw(player);
     for (char key : std::string{"DDDA"}) {

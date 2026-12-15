@@ -6,10 +6,11 @@
 
 ## 先办一张两日票
 
-咱们约定 2 月 28 日买票，两天后到期。C++20 里可以直接这么写日期。
+咱们约定 2 月 28 日买票，两天后到期。C++20 里可以直接这么写日期。前两行头文件和 `using` 放在文件开头，从 `start` 起写进 `main` 里。
 
 ```cpp
 #include <chrono>
+#include <iostream>
 using namespace std::chrono;
 
 constexpr auto start = 2024y / February / 28;
@@ -32,20 +33,25 @@ auto end = start + days{2};
 ```cpp
 constexpr sys_days today{start};
 constexpr year_month_day end{today + days{2}};
+std::cout << int{end.year()} << '-' << unsigned{end.month()}
+          << '-' << unsigned{end.day()} << '\n';
 ```
 
-`sys_days` 就是把时间点按天编号。先把年月日换成页码，页码加二，再看那页上印的是几月几日。两次换算都让标准库做。
+`sys_days` 就是把时间点按天编号。先把年月日换成页码，页码加二，再看那页上印的是几月几日。两次换算都让标准库做。打印的时候，把年转成 `int`，月和日转成 `unsigned`，这样就能一个个当整数印出来。下面完整程序还多印了一行。
 
 ```text
 2024-3-1
 invalid rejected=1
 ```
 
-把 `2024y` 换成 `2023y`，输出就成了 `2023-3-2`。第二行专门试了一个不存在的日期。
+第一行是到期日。只把 `start` 里的 `2024y` 换成 `2023y`，第一行就成了 `2023-3-2`。少了个闰日，两天还是两天。
+
+第二行的 1 又是哪儿来的？例子里还夹带了一张假票。
 
 ```cpp
 constexpr auto invalid = 2023y / February / 29;
 static_assert(!invalid.ok());
+std::cout << "invalid rejected=" << !invalid.ok() << '\n';
 ```
 
 注意，拼出这个日期完全合法。`year_month_day` 能保存这三个字段，不保证日历上有这一页。`ok()` 才是检查。程序收到别人填的日期，先检查，再转成 `sys_days`，别指望转换时替你报错。
@@ -57,11 +63,20 @@ static_assert(!invalid.ok());
 两日票改成月卡。照刚才的教训，是不是得先换成页码？请问，一个月有几页？
 
 ```cpp
-auto jan = 2024y / January / 31;
-auto feb = jan + months{1};
+void show(year_month_day date) {
+    std::cout << int{date.year()} << '-' << unsigned{date.month()} << '-'
+              << unsigned{date.day()} << " ok=" << date.ok() << '\n';
+}
 ```
 
-这次连转换都省了，一遍编译通过。打印一下三个字段和 `ok()`。
+在 `main` 里试一下。
+
+```cpp
+auto jan = 2024y / January / 31;
+show(jan + months{1});
+```
+
+这回 `+` 倒是编译通过了。先别急着收钱，看看 `show` 打出来的年月日和 `ok()`。
 
 ```text
 2024-2-31 ok=0
@@ -81,7 +96,7 @@ year_month_day renewal(year_month_day first, months offset) {
 }
 ```
 
-这里约好 `first` 是有效日期，偏移以后年份也在支持范围内。`last` 让库根据年份和月份找出月底。返回时转换成函数声明的 `year_month_day`，在今年这个例子里就得到了 2 月 29 日。
+这里约好 `first` 是有效日期，偏移以后年份也在支持范围内。`last` 让库根据年份和月份找出月底。返回时转换成函数声明的 `year_month_day`，在 2024 年这个例子里就得到了 2 月 29 日。
 
 ## 现在，回到小学算术题
 

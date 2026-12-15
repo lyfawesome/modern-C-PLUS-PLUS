@@ -43,7 +43,7 @@ int main() {
 }
 ```
 
-不优化时，看看这次生成的 IR 最后两句。
+保留 `#include <cstdio>`，把文件存为 `a.cpp`，执行 `clang++ -O0 -S -emit-llvm a.cpp -o a.ll`。在 `a.ll` 里搜 `@main`，找到函数体的最后两句。这里沿用上面直接调用 `@printf` 的平台，别的平台还可能先调一层包装函数。
 
 ```llvm
 %1 = call i32 (ptr, ...) @printf(ptr noundef @.str)
@@ -134,6 +134,8 @@ define i32 @pick(i32 %0) {
 ```
 
 又没有 `alloca` 了。那 7 和 9 都放哪儿了？
+
+先别忙着猜。请从上往下找找，哪一句给 `%.0` 赋值？只有倒数第二句。C++ 里两条路各写一次 `n`，到了这份 IR 里，同一个名字只有一处定义。这就叫静态单赋值，英文缩写 SSA。`%.0` 和形参 `%0` 是两个名字，那个点可不能漏看。
 
 先从 `%0 = -2` 这次调用看。`icmp slt` 按有符号整数比较，-2 小于 0，产生一个真的 `i1`。`br` 取第一个目的地，到了 3 号块。3 号块就一句话，去 5 号块。
 
@@ -231,7 +233,7 @@ llvm-objdump -d pick.o
 cmake --build build --target clang opt llvm-as llvm-dis llvm-objdump
 ```
 
-把对应的 `build/bin` 放到命令搜索路径最前面，回到练习目录。最后再走一次刚才没走的那条路。
+把对应的 `build/bin` 放到命令搜索路径最前面，回到有 `pick-ssa.ll` 和 `main.cpp` 的练习目录。如果你换了 LLVM 版本，先用新工具把 `pick.cpp` 重新编成 `pick.ll`，再用上面的 `mem2reg` 命令生成 `pick-ssa.ll`。最后再走一次刚才没走的那条路。
 
 ```sh
 llvm-as pick-ssa.ll -o pick.bc
@@ -245,13 +247,13 @@ g++ main.cpp bc.o -o from_bc
 
 ### 课后作业，没坐车收多少钱？
 
-起步价 250，每多一个区加 100。过了三个区，550。一个区都没过，250。你嫌这规矩不讲理，准备把最低收费去掉。看看编译器给你准备了几个 250。
+起步价 250，每多一个区加 100。过了三个区，550。一个区都没过，250。你嫌这规矩不讲理，准备让没坐车的人免单。回到全书根目录，看看编译器给你准备了几个 250。
 
 ```sh
 clang++ -O2 -S -emit-llvm docs/examples/33_llvm/fare.cpp -o fare.ll
 ```
 
-这次从全书根目录执行。Clang 22 在这台机器上给出这么几行。
+Clang 22 在这台机器上给出这么几行。
 
 ```llvm
 %2 = icmp slt i32 %0, 1
@@ -261,5 +263,14 @@ clang++ -O2 -S -emit-llvm docs/examples/33_llvm/fare.cpp -o fare.ll
 ```
 
 你把加法那行的 250 改成 0。好，三个区只收 300 了。零个区呢？居然还收 250。输入是 0，带符号比较 `slt` 问 0 是否小于 1，答案为真，最后的 `select` 直接挑走自己那份 250。想让没坐车的人免单，又不想给坐了车的人打折，该改哪一行？
+
+先把加法那一行恢复成 250，只把 `select` 的 250 改成 0。改完怎样收钱？还是在全书根目录，把刚改过的 `fare.ll` 和配套的 `main.cpp` 链接起来。这里用配置好了 C++ 标准库的 Clang。
+
+```sh
+clang++ docs/examples/33_llvm/main.cpp fare.ll -o ticket
+./ticket
+```
+
+改对了应当打印 `550 0`。要是又把 `fare.cpp` 交给编译器，那就白改了半天 `fare.ll`，售票员还会照收 `550 250`。
 
 <!-- lab: 33_llvm -->

@@ -1,6 +1,6 @@
 <!-- end: ### `requires` 检查表达式合法性 -->
 
-把刚才的两次检查搬出模板，单独编译试试。
+刚才写在模板外面的那两次检查，真能一个得到 `true`，另一个得到 `false` 吗？拿没有 `intro` 的那一版 `Xinxin` 单独编译试试。
 
 ```cpp
 Xinxin xinxin;
@@ -30,7 +30,7 @@ step(i, 2);
 std::cout << *i;   // 10
 ```
 
-`list` 也是挺神奇的，走了两步，原地不动。打印一下 `n`，明明是 2。那就把 2 代进去。
+`list` 也是挺神奇的，走了两步，原地不动。它的迭代器没有 `+=`，却有 `++` 和 `--`，所以进了双向迭代器的分支。把 2 代进去。
 
 ```cpp
 if (2 > 0) {
@@ -40,7 +40,7 @@ if (2 > 0) {
 }
 ```
 
-第一次就要 `0 < -2`。换成 `-1` 步，落到另一边，又要 `0 < -1`。原来的双向分支把正负两边写反了，下面再给这个判断起个 `concept` 名字也救不了它。把这一段换掉就行。
+第一次就要 `0 < -2`。从 20 那个位置试试退一步呢？`n` 是 -1，落到另一边，又要 `0 < -1`。原来的双向分支把正负两边写反了，下面再给这个判断起个 `concept` 名字也救不了它。把这一段换掉就行。
 
 ```cpp
 while (n > 0) { ++it; --n; }
@@ -49,12 +49,14 @@ while (n < 0) { --it; ++n; }
 
 正两步就把 2 减到 0，回一步就把 -1 加到 0。这样还省了求 `-n`，连最小负数也不用取反了。当然，这几步必须真有地方可走，连 `end` 在哪儿都没告诉 `step`，它可没法替你检查边界。
 
+顺便把上面那句“前向迭代器不支持 `++`”改成“不支持 `--`”。要是连 `++` 都不支持，叫它怎么前进呢？
+
 <!-- end: ### `requires` 自带干粮 -->
 
 再把 `Dog()` 换回去，试一只特别讲究的狗。
 
 ```cpp
-struct Shiba {
+struct PickyDog {
     void intro() & {}
 };
 
@@ -64,11 +66,13 @@ constexpr bool temporary = requires { T().intro(); };
 template<class T>
 constexpr bool named = requires(T& dog) { dog.intro(); };
 
-static_assert(!temporary<Shiba>);
-static_assert(named<Shiba>);
+static_assert(!temporary<PickyDog>);
+static_assert(named<PickyDog>);
 ```
 
 这次默认构造明明没问题。注意 `intro()` 后面还有个 `&`，只有拿左值才叫得动它。`T()` 是个临时对象，`feeder` 里写的 `dog` 却是个有名字的左值。你为了图方便，顺手把考题也换了！
+
+还有，`requires(T& dog)` 里的 `dog` 从哪儿来的？它和函数形参一样，给后面的表达式提供一个名字和类型。编译器只检查这句能不能写，既不养一只狗，也不会真的叫它自我介绍。
 
 C++17 那份检测代码里，试着只给 `std::declval<T>()` 多写一个 `&`，变成 `std::declval<T&>()`。同一个 `scan() &`，第一次查不到，第二次查得到。换个只接受右值的 `scan() &&`，两个答案正好颠倒。
 
@@ -122,7 +126,7 @@ template<class T> requires Barks<T>
 void feeder(T& dog);
 ```
 
-`Shiba` 只会叫，`greet` 只有第一份合格。`Labrador` 两份都合格，为什么没报“调用有歧义”？因为第二份明写着包含第一份的 `Barks<T>`，还多了一条要求，重载决议能认出它的约束更强。
+配套程序里的柴犬 `Shiba` 只会叫，`greet` 只有第一份合格。拉布拉多 `Labrador` 两份都合格，为什么没报“调用有歧义”？因为第二份明写着包含第一份的 `Barks<T>`，还多了一条要求，重载决议能认出它的约束更强。
 
 <!-- lab: 71_feeder -->
 
@@ -145,7 +149,7 @@ concept Introduces = requires(T& dog) {
 假设这一次 `intro()` 要把名字交出来，让饲养员自己决定印在哪里。来了一只特别简洁的。
 
 ```cpp
-struct Shiba {
+struct NumberedDog {
     int intro() const { return 42; }
 };
 ```

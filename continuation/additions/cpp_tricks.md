@@ -1,6 +1,6 @@
 <!-- end: ### thread 膝盖中箭 -->
 
-> {{ icon.warn }} 第一个版本实际到不了打印 0 那一步。`std::thread` 存下衰变后的参数，按这里的方式调用时不能把传出的右值绑定给 `int &`，会编译失败。还可以写 `std::thread t(thread_func, std::ref(x));`，`t.join();` 以后再读 `x`，得到 42。`std::ref` 只做引用包装，原来的 `x` 仍须活到工作做完。
+> {{ icon.warn }} 第一个版本实际到不了打印 0 那一步。传进去的 `x` 被 `std::thread` 抄成一份 `int`。调用时这份副本按右值传出，`thread_func` 要的 `int &` 接不了，编译失败。还可以写 `std::thread t(thread_func, std::ref(x));`，`t.join();` 以后再读 `x`，得到 42。`std::ref` 只做引用包装，原来的 `x` 仍须活到工作做完。
 
 <!-- end: ### 举个绑定随机数生成器例子 -->
 
@@ -72,9 +72,9 @@ if (auto it = props.find("draws"); it != props.end()) {
 }
 ```
 
-第一关问有没有登记过这个属性，第二关问登记的是不是整数。传地址给 `any_cast`，失败给空指针；拿到指针时，指的正是 `any` 里的那个整数。你若写 `auto n = std::any_cast<int>(it->second); ++n;`，外面查一遍还是 0。
+第一关问有没有登记过这个属性，第二关问登记的是不是整数。传地址给 `any_cast`，失败给空指针；拿到指针时，指的正是 `any` 里的那个整数。想看见加完的结果，在两层 `if` 外面补一句 `std::cout << std::any_cast<int>(props.at("draws")) << '\n';`，印出 1。现在把内层 `if` 和下面的 `++*p;` 一起换成 `auto n = std::any_cast<int>(it->second); ++n;`，重新运行，外面查一遍还是 0。你刚才加的是局部副本 `n`。
 
-顺便印一下 `props.size()`，再查一遍 `props["draw"]`，少了个 s，大小从 2 变 3，白送你一个空 `any`。所以，固定的那几个人人都有的属性请直接写成员。只有插件真能带来你事先不认识的类型，这两道检查才值得缴。`std::any` 还要求所存类型能拷贝，想往里扔 `unique_ptr` 的同学先留步。[C++ Stories 的 any 实验](https://www.cppstories.com/2018/06/any/)也演示了类型猜错时的另一种结果。
+顺便印一下 `props.size()`，再查一遍 `props["draw"]`，少了个 s，大小从 2 变 3，白送你一个空 `any`。所以，固定的那几个人人都有的属性请直接写成员。要是连插件将来会添什么类型都说不准，我才愿意每回都查一遍名字、再查一遍类型。`std::any` 还要求所存类型能拷贝，想往里扔 `unique_ptr` 的同学先留步。[C++ Stories 的 any 实验](https://www.cppstories.com/2018/06/any/)也演示了类型猜错时的另一种结果。
 
 <!-- after: ## 自定义 shared_ptr 的 deleter -->
 
@@ -159,7 +159,9 @@ int main()
 
 答案是 11、7、12、100。写下默认参数时，`i` 这个名字就已经找到上面那个全局变量了。等到每一次调用，缺了这个参数才现场计算 `++i`。所以第二次 `foo(7)` 既没给全局加，也没给局部加。要真像宏一样在调用处把 `++i` 那几个字符粘过去，才轮得到局部的 100。
 
-再想想，给库的头文件写了 `void draw(int size = 12);`，用户程序编译好了。你把头文件改成 14，只重新发布库文件，用户那份旧程序还能把字变大吗？他编译时早就准备好要传 12 了。希望换库就能改默认值，干脆在库里再实现一个无参的 `void draw() { draw(14); }`，头文件把有参版的默认值删掉。
+再想想，给库的头文件写了 `void draw(int size = 12);`，用户程序编译好了。你把头文件改成 14，只重新发布库文件，用户那份旧程序还能把字变大吗？他编译时早就准备好要传 12 了。你说，我这就往库里加一个 `void draw() { draw(14); }`！可惜老程序调的仍然是 `draw(int)`，新添的函数一次也进不去。
+
+倘若一开始就打算让动态库决定默认字号，头文件里就声明 `void draw(int);` 和 `void draw();`，别给有参版写默认值。用户写 `draw()`，这回编译进去的是对无参版的调用。将来再把动态库里那句 `draw(12);` 改成 `draw(14);`，换上新库，旧程序才有机会跟着变。
 
 <!-- after: ## 花括号实现安全的类型转换检查 -->
 
@@ -169,7 +171,9 @@ unsigned char a = x;
 unsigned char b{x};
 ```
 
-在一个字节 8 位的平台上，第一行转换后的 `a` 得 44。第二次转换却被花括号当场叫停。把 300 改成 42 还是会被拦！编译器看的是源表达式能不能在编译期确定并且装得下。
+先注释掉 `b` 那一行。在一个字节 8 位的平台上，`a` 的值是 44，想把它当数看，记得写 `std::cout << static_cast<int>(a);`。要是直接 `std::cout << a;`，在常用的 ASCII 环境里，辛辛苦苦算了半天，你只看见一个逗号。
+
+恢复 `b` 那一行，花括号里的窄化转换要求编译器给出诊断。GCC 默认可能只警告，想让它停下来，可以加 `-pedantic-errors`。把 300 改成 42 还是会被拦！编译器看的是源表达式能不能在编译期确定并且装得下。
 
 ```cpp
 constexpr int x = 42;
@@ -270,7 +274,7 @@ struct Student : std::enable_shared_from_this<Student> {
 
 <!-- after: ## requires 语法检测是否存在指定成员函数 -->
 
-回到前面讲实参依赖查找的 `game::Student` 和 `ui::Button`，保留 `game::paint` 和 `ui::paint`。现在想给学生加个 `draw` 成员，老按钮却只有 `paint` 可用。两派都不肯改自己的名字。
+回到前面讲实参依赖查找的 `game::Student` 和 `ui::Button`，保留 `game::paint` 和 `ui::paint`。上次故意写坏的 `twice` 要先删掉，或者把两句 `::paint(x)` 都改回 `paint(x)`。现在想给学生加个 `draw` 成员，老按钮却只有 `paint` 可用。两派都不肯改自己的名字。
 
 ```cpp
 template <class T>
@@ -285,7 +289,15 @@ void show(T const &x)
 
 `requires { x.draw(); }` 问的是“在这里，照这样写，能不能编过去”。检查时并不真画一遍，所以后面再写一句 `x.draw();` 才真画了一遍。`if constexpr` 在实例化时丢掉没选的分支。这回传来 `ui::Button`，照旧去找 `ui::paint`。
 
-试给 `Student` 加一个 `void draw()`，居然还在走 `paint`。注意我们手里只有 `T const &`，这个成员函数不许常量对象调。补成 `void draw() const` 再试。可见连标题的“是否存在”也得念仔细了，**有这么个名字**和**你能这么调**差了十万八千里。
+把 `show` 放在上面那份完整程序的 `main` 前面，两处 `twice` 调用改成 `show`。再把 `game` 里的 `struct Student {};` 换成下面这段。
+
+```cpp
+struct Student {
+    void draw() { std::cout << "drawing student\n"; }
+};
+```
+
+运行一看，仍然印 `button` 和 `student`，居然还在走 `paint`。注意我们手里只有 `T const &`，这个成员函数不许常量对象调。补成 `void draw() const` 再试，第二行才变成 `drawing student`。可见连标题的“是否存在”也得念仔细了，**有这么个名字**和**你能这么调**差了十万八千里。
 
 <!-- end: ## 设置 locale 为 .utf8 解决 Windows 编码难问题 -->
 

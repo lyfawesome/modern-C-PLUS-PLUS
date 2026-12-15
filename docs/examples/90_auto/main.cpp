@@ -8,7 +8,7 @@ struct Test {
     int value = 42;
 };
 
-double getNum() { return 2.75; }
+double getNum() { return 0.99; }
 
 auto answer();
 
@@ -21,6 +21,8 @@ int main()
     int old = getNum();
     auto now = getNum();
     std::cout << old << ' ' << now << '\n';
+    if (old) std::cout << "old paid\n";
+    if (now) std::cout << "now paid\n";
 
     auto rows = std::vector<int>(5);
     auto other = std::vector<int>{5};

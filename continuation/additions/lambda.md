@@ -33,7 +33,7 @@ auto make_task()
 auto read = [p = std::move(p)] { return *p; };
 ```
 
-这句更省名字。等号右边的 `p` 是外面的旧指针，左边是新成员，花括号里面用的也是新成员。别读成自己移动给自己了。下面这个程序前两行就是这个实验，最后一行稍后再来破案。
+这句更省名字。等号右边的 `p` 是外面的旧指针，左边是新成员，花括号里面用的也是新成员。别读成自己移动给自己了。下面程序仍用 `q` 这个名字。输出的头两行 `moved 1` 和 `985` 分别来自 `make_task` 里和 `main` 里。最后一行稍后再来破案。
 
 <!-- lab: 62_closure -->
 
@@ -155,7 +155,7 @@ auto relay = [](auto &&x) {
 };
 ```
 
-现在才是一次 `borrow`、一次 `take`。在这里 `auto &&` 是转发引用，第一回 `decltype(x)` 得 `std::string &`，第二回得 `std::string &&`。`<utility>` 里的 `forward` 按这个类型把传进来时的左右值区别恢复出来。假如这里只想打印两次，老实用 `x` 两次就好，别第一回把他转交给别人搬走了，第二回又埋怨怎么东西不见了。
+现在才是一次 `borrow`、一次 `take`。别急着去看 `s` 还剩几个字符，我们写的两版 `use` 都只印了一行字。`take` 说明选中了能接右值的那个重载，至于拿到手以后究竟搬不搬，还得看函数体。在这里 `auto &&` 是转发引用，第一回 `decltype(x)` 得 `std::string &`，第二回得 `std::string &&`。`<utility>` 里的 `forward` 按这个类型把传进来时的左右值区别恢复出来。假如这里只想打印两次，老实用 `x` 两次就好，别第一回把他转交给别人搬走了，第二回又埋怨怎么东西不见了。
 
 <!-- after: #### `decltype(auto)` 保留真正的原始返回类型 -->
 
@@ -180,7 +180,7 @@ std::cout << a.front();   // 100
 
 <!-- after[1]: #### 应用案例 -->
 
-> {{ icon.tip }} 复现刚才的 `lambda_list` 请写 `vector<function<int(int)>>`。`function<void(int)>` 也能装下有返回值的函数，但调用时他会把返回值丢了，后面 `int ret = lambda(2);` 就接不到东西。把乘法和加法区分开，不妨把实参 2 换成 3，结果才一个 5、一个 6。两个 2 做加法、乘法碰巧都得 4，测试了个寂寞。
+> {{ icon.tip }} 复现刚才的 `lambda_list`，两处 `push_back` 的末尾都得把 `};` 补成 `});`，右圆括号是给 `push_back` 的。容器类型请写 `std::vector<std::function<int(int)>>`。`function<void(int)>` 也能装下有返回值的函数，但调用时他会把返回值丢了，后面 `int ret = lambda(2);` 就接不到东西。把乘法和加法区分开，不妨把实参 2 换成 3，结果才一个 5、一个 6。两个 2 做加法、乘法碰巧都得 4，测试了个寂寞。没装 fmt 的同学，把循环里最后一句换成 `std::cout << ret << '\n';`。
 
 <!-- after: ##### 代码复用 -->
 
@@ -229,6 +229,8 @@ auto const biggest = [&] {
 
 <!-- end[2]: #### 应用案例 -->
 
+先用上面单个文件里 `auto make_adder(int x)` 那一版，把这几句放进 `main`。
+
 ```cpp
 auto plus2 = make_adder(2);
 auto plus100 = make_adder(100);
@@ -256,8 +258,8 @@ std::cout << apply_twice(make_adder(2), 3);   // 放在 main 里
 
 ```cpp
 auto twice = [](int x) { return 2 * x; };
-std::cout << apply_twice(twice, 3);           // 12
-std::cout << apply_twice(make_adder(2), 3);   // 7
+std::cout << apply_twice(twice, 3) << '\n';           // 12
+std::cout << apply_twice(make_adder(2), 3) << '\n';   // 7
 ```
 
 拿同一个“连续做两次”的算法，换了“做什么”的策略。下面的 `apply` 更懒，只做一次，函数指针和带状态的闭包都让进。猜猜外面已经把 `bonus` 改成了 8，里面为什么还只给 5 加了 3？
@@ -281,13 +283,15 @@ for (auto const &run : todo)
     std::cout << run() << '\n';
 ```
 
-这次是 5、6。`later` 自己借用外面的 `todo`，在这里当场调用。**他造出来交给 `todo` 的那个小函数**才要等到以后用。两层方括号，为何外面是 `[&]`、里面是 `[f, x]`，把每个函数叫来的时刻分别画出来就清楚了。
+这次是 5、6。拿第一句 `later(make_adder(2), 3)` 来拆。`make_adder(2)` 先造出个记着 2 的加法器。进 `later` 时，`f` 就是这个加法器，`x` 是 3。外层的 `[&]` 让 `push_back` 往原来的 `todo` 里添一项。添进去的是什么？一份带着加法器和 3 的闭包。里层的 `[f, x]` 趁两位还在就各抄了一份。
+
+等到循环第一次执行 `run()`，才算 `f(3)`，得到 5。第二项带的是乘二的函数和 3，所以得到 6。这里每项只调用一次，前面那个 `apply_twice` 可没来。
 
 <!-- end[3]: #### 注意捕获变量的生命周期 -->
 
 想把里层也改成 `[&]`？`f` 和 `x` 都是 `later` 按值接收的形参。第一次 `later` 一返回，留给第一个任务的两个引用就已经不能用了，根本不必等 `main` 返回。
 
-回头运行 `62_closure` 中间那两行。两位回调一个印 985，一个印 211。这次引用捕获没问题，因为 `x` 还在，甚至我们就是要读他改过以后的值。要是把回调表整个返回给上一层用，才又犯了前面的毛病。
+回头看 `62_closure` 输出的第三、第四行。两位回调一个印 985，一个印 211。这次引用捕获没问题，因为 `x` 还在，甚至我们就是要读他改过以后的值。要是把回调表整个返回给上一层用，才又犯了前面的毛病。
 
 <!-- end: ### 生命周期问题总结：何时使用 `[=]` 或 `[&]` -->
 
@@ -314,7 +318,7 @@ std::iota(order.begin(), order.end(), std::size_t{0});
 
 <!-- end: #### thread 膝盖中箭 -->
 
-> {{ icon.warn }} 第一个版本实际到不了打印 0 那一步。`std::thread` 存下衰变后的参数，按这里的方式调用时不能把传出的右值绑定给 `int &`，会编译失败。还可以写 `std::thread t(thread_func, std::ref(x));`，`t.join();` 以后再读 `x`，得到 42。`std::ref` 只做引用包装，原来的 `x` 仍须活到工作做完。
+> {{ icon.warn }} 第一个版本实际到不了打印 0 那一步。你传给 `std::thread` 一个 `x`，它存下一份 `int` 副本。启动时拿这份副本当右值传给 `thread_func`，偏偏形参 `int &` 又接不了右值，于是编译失败。还可以写 `std::thread t(thread_func, std::ref(x));`，`t.join();` 以后再读 `x`，得到 42。`std::ref` 只做引用包装，原来的 `x` 仍须活到工作做完。
 
 <!-- end: #### 案例：绑定随机数生成器 -->
 
@@ -326,7 +330,7 @@ std::iota(order.begin(), order.end(), std::size_t{0});
 
 <!-- before: #### 使用 lambda 代替 -->
 
-> {{ icon.warn }} 两个版本号先改一下。`std::bind_front` 是 C++20，`std::bind_back` 是 C++23。再看刚才那个 `Class`，两位 `world` 同名，光写 `&Class::world`，绑定之前就不知道要选谁。想要接一个 `double` 的版本，可以在 `hello` 里这样写。
+> {{ icon.warn }} 标准选对了，刚才的 `Class` 还是编不过。你看，两位 `world` 同名，光写 `&Class::world`，绑定之前就不知道要选谁。想要接一个 `double` 的版本，可以在 `hello` 里这样写。
 
 ```cpp
 using Method = void (Class::*)(double);
@@ -350,7 +354,7 @@ auto excellent = std::bind(std::less<>{}, 90, _1);
 auto excellent = [](int x) { return x >= 90; };
 ```
 
-现在我看见及格线上的同学就不用再心算一遍占位符了。
+再请刚好 90 分的同学来试，终于评上优秀了。
 
 <!-- end: ### lambda 避免全局重载函数捕获为变量时恼人的错误 -->
 

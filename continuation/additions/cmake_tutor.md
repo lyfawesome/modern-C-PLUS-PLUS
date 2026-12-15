@@ -84,14 +84,18 @@ target_compile_features(show_sum PRIVATE cxx_std_20)
 target_compile_features(check_sum PRIVATE cxx_std_20)
 ```
 
-`check.cpp` 里另有一个 `main`，负责检查空数组的和是不是 0。
+先保留文件开头的 `cmake_minimum_required` 和 `project`，把后面换成上面四行。再新建一个 `check.cpp`，里面另有一个 `main`，负责检查空数组的和是不是 0。
 
 ```cpp
 #include "sum.hpp"
 int main() { return sum({}) == 0 ? 0 : 1; }
 ```
 
-打开 `--verbose` 数一数，`sum.cpp` 编了几次？两个目标各编一次。也不能怪它，它怎么知道你不会要求第一个用 C++20，第二个用 C++23，还给其中一个额外定义几个宏呢？
+执行 `cmake --build build --verbose`，数一数，`sum.cpp` 编了几次？
+
+只编了一次？说好的两个程序呢？
+
+看一下那条编译命令里写的是 `check_sum` 还是 `show_sum`。刚才已经给 `show_sum` 编过一次了，Ninja 还记得。现在给 `sum.cpp` 添一行注释，存盘，再构建。好，这回两条编译命令里都有 `sum.cpp`，生成的对象文件却分别放进了两个目标各自的目录。也不能怪它，它怎么知道你不会要求第一个用 C++20，第二个用 C++23，还给其中一个额外定义几个宏呢？
 
 现在我们就告诉它，这两份程序用同一份求和实现。
 
@@ -122,6 +126,8 @@ target_link_libraries(check_sum PRIVATE book_math)
         include/
             sum.hpp
 ```
+
+注意是**搬走**。假如原目录里还留着一份 `sum.hpp`，`main.cpp` 里那句带双引号的 `#include` 就能就近找到它，下面这个错误可就演示不出来了。
 
 在 `math/CMakeLists.txt` 中写
 
@@ -161,11 +167,15 @@ target_include_directories(book_math PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include
 target_link_libraries(show_sum PRIVATE book_math)
 ```
 
-`show_sum` 要使用 `book_math`，所以生成**编译命令**的时候就得把后者公开的使用要求带上。等到链接那一步再通知，头文件早就找不到了。
+咦，刚把 `PRIVATE` 改成 `PUBLIC`，这里又冒出来一个 `PRIVATE`，怎么还编得过？
+
+前一个 `PUBLIC` 是 `book_math` 说的，头文件目录我自己用，谁来用我也告诉谁。后一个 `PRIVATE` 是 `show_sum` 说的，数学库我要用，至于再往外转告别人就免了。所以生成 `main.cpp` 的**编译命令**时，CMake 已经知道要带上那条 `-I`。等到链接那一步再通知，头文件早就找不到了。
 
 `cxx_std_20` 也是一样。`sum.hpp` 的声明就用到 `std::span`，连调用它的人也至少要用 C++20。编译器默认已经够新时，命令里未必另加 `-std=`。如果把头文件改成只收两个指针，只有实现内部才用到 `span`，那一项就可以改成 `PRIVATE`。
 
-反过来写 `INTERFACE` 会怎样？路径只给使用这个库的人，库自己却拿不到。现在倒是 `main.cpp` 能编了，`sum.cpp` 找不到自己的头文件。这三个单词想不起来的时候，问两个问题就行。自己需不需要？使用我的人需不需要？
+把 `target_include_directories` 里的 `PUBLIC` 换成 `INTERFACE` 会怎样？路径只给使用这个库的人，库自己却拿不到。现在倒是 `main.cpp` 能编了，`sum.cpp` 找不到自己的头文件。这三个单词想不起来的时候，问两个问题就行。自己需不需要？使用我的人需不需要？
+
+试完把包含路径改回 `PUBLIC`，让两个文件都能编过，再往下走。
 
 ## 终于编完了，怎么算出的是 7？
 
@@ -184,7 +194,14 @@ enable_testing()
 add_test(NAME sum123 COMMAND show_sum)
 ```
 
-从全书根目录可以直接拿最后的工程试。要改坏它做实验，先把 `docs/examples/73_cmake` 拷到别处，再把下面 `-S` 后面的路径指过去。
+沿着刚才的练习做下来的同学，在自己的目录运行下面两句。
+
+```sh
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+如果想直接从全书根目录拿最后的工程试，注意配套的 `sum.cpp` 已经改回了 0，第一次测试应当通过。要改坏它做实验，先把 `docs/examples/73_cmake` 拷到别处，把下面 `-S` 后面的路径指过去，三处 `build/sum` 也一起换成没用过的目录，例如 `build/sum-copy`。
 
 ```sh
 cmake -S docs/examples/73_cmake -B build/sum -G Ninja
@@ -192,7 +209,7 @@ cmake --build build/sum --verbose
 ctest --test-dir build/sum --output-on-failure
 ```
 
-`sum123` 是测试的名字，`show_sum` 是前面建的可执行目标。这里 CTest 看的是退出码。把结果从 7 修回 6 以后，先别重新构建，直接跑最后一句。怎么还错？你测试的当然还是昨天那个会算出 7 的程序。再跑一遍第二、三句就好了。
+`sum123` 是测试的名字，`show_sum` 是前面建的可执行目标。这里 CTest 看的是退出码。把结果从 7 修回 6 以后，先别重新构建，直接跑最后一句。怎么还错？你测试的当然还是昨天那个会算出 7 的程序。用你那一组命令里的 `cmake --build` 重新构建，再执行同一条 `ctest`，这回呢？
 
 <!-- lab: 73_cmake -->
 

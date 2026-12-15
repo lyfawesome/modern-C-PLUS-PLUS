@@ -93,21 +93,22 @@ std::cout << pixels[4];  // 50
 std::cout << crop.size() << ' ' << map.required_span_size();  // 4 5
 ```
 
-图里有四个像素，怎么还要五格空间？从 `start` 算起，访问的偏移依次是 `0, 1, 3, 4`。中间跳过的 `start[2]` 就是 `pixels[3]`，值为 4，跨过去也得算地方。最后一次访问 `start[4]`，后面这五格必须实实在在存在。只拿一根指针进来的 `mdspan` 无从替你核对原数组有多长。
+图里有四个像素，怎么还要五格空间？从 `start` 算起，访问的偏移依次是 `0, 1, 3, 4`。中间跳过的 `start[2]` 就是 `pixels[3]`，值为 4，跨过去也得算地方。最后一次访问 `start[4]`，所以从 `start[0]` 到 `start[4]` 一共得有五格。只拿一根指针进来的 `mdspan` 无从替你核对原数组有多长。
 
 <!-- lab: 81_stride -->
 
 ## 没裁过的照片也有两种读法
 
-再回去读整张图。此时可以偷懒，让库自己算步长。
+另开一个 `main`，给咱们的照片恢复一下原貌。这回读整张图，让库自己算步长。
 
 ```cpp
+std::array pixels{1, 2, 3, 4, 5, 6};
 using Shape = std::extents<std::size_t, 2, 3>;
 std::mdspan<int, Shape> a{pixels.data()};
 std::mdspan<int, Shape, std::layout_left> b{pixels.data()};
 ```
 
-默认的 `layout_right` 让最右边的下标变一次就走一格。`layout_left` 刚好倒过来。拿一份没改过的 `pixels`，让同一个打印函数分别读它俩。
+默认的 `layout_right` 让最右边的下标变一次就走一格。`layout_left` 刚好倒过来。把上一份例子里的 `show` 搬到 `main` 前面，分别调用 `show(a);` 和 `show(b);`。这里把两次打印的结果并排放。
 
 ```text
 a           b
@@ -117,7 +118,14 @@ a           b
 
 `a[1, 0]` 是 4，`b[1, 0]` 是 2。把 `a[1, 0]` 改成 40，猜猜 `b` 的哪一格变了？
 
-按列排，每列两个数。要走到偏移 3，得跳过一列再往下走一格。给下面的程序加一句 `std::cout << column_major[1, 1];`，果然也是 40。
+按列排，每列两个数。要走到偏移 3，得跳过一列再往下走一格。接着在 `main` 里试一试。
+
+```cpp
+a[1, 0] = 40;
+std::cout << pixels[3] << ' ' << b[1, 1] << '\n';  // 40 40
+```
+
+下面的例子把 `a` 和 `b` 的名字写全了，分别叫 `row_major` 和 `column_major`。末尾只印了改完的 `storage[3]`。再加一句 `std::cout << column_major[1, 1] << '\n';`，就能看到另一个 40。
 
 <!-- lab: 45_mdspan -->
 

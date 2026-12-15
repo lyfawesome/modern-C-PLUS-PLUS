@@ -3,7 +3,8 @@
 前面用 `iconv` 的时候遇到过“输入还没给全”的情况。让 C 标准库也做一次。我们要读一个 `é`，它的 UTF-8 是 `C3 A9`。偏偏这次文件缓冲区只剩一个字节，下一次读取才轮到 `A9`。
 
 ```cpp
-// 假设 LC_CTYPE 已经设成支持 UTF-8 的 locale
+// Windows，放在 main 里
+if (!std::setlocale(LC_CTYPE, ".UTF-8")) return 1;
 std::mbstate_t state{};
 wchar_t wc{};
 auto n1 = std::mbrtowc(&wc, "\xC3", 1, &state);
@@ -59,13 +60,15 @@ std::u8string b = u8"cafe\u0301";
 
 `pop_back()` 各自删掉 A9 和 81，得到了两串坏掉的 UTF-8。那就改成删最后一个码点。第一杯叫 `caf`，第二杯叫 `cafe`。同一家店两套菜单。
 
+下面的程序专门检查末尾这个字。最后一行打印 `101 204 129`，怎么和表里一个也对不上？那是十进制。在最后那个 `for` 循环前补一句 `std::cout << std::hex;`，再看看是不是 `65 cc 81`。
+
 <!-- lab: 26_unicode -->
 
 用户说的“一个字”在这里更接近**扩展字素簇**。按 [Unicode 默认分段规则](https://www.unicode.org/reports/tr29/)，`e` 和紧跟的重音属于同一簇。想把最后一簇整个删除，先找最后一簇的起点，再从那里删到末尾。用前面学过的 Boost.Locale，启用了 ICU 后端时可以用[字符边界分析](https://www.boost.org/doc/libs/1_85_0/libs/locale/doc/html/boundary_analysys.html)找这些位置。
 
 <!-- after: ### 正规化 -->
 
-两杯咖啡还有一个问题。
+先把两份菜名恢复成原来的 `café`，别拿刚才删坏的字符串来查价。
 
 ```cpp
 std::map<std::u8string, int> price;
@@ -75,7 +78,7 @@ std::cout << price[b] << ' ' << price.size();  // 0 2
 
 查了个价，送了一杯免费的。`map` 还是以前那个 `map`，两串码元不同，`[]` 就插了一条新的。改用 `at` 可以避免白送，查不到的问题还在。
 
-取 `a`、`b` 最后那个字，用 ICU 把第二种写法转成 NFC。
+怎么让两种写法得到同一个键？先只拿末尾的 `e` 和重音做实验。下面用 ICU 做一次 NFC 正规化，把能合成一个码点的这一对合起来。
 
 ```cpp
 UErrorCode status = U_ZERO_ERROR;
@@ -168,6 +171,8 @@ if (m.find(status))
 再看一眼刚才的小彭老师，`5bCP5b2t6ICB5biI`，怎么一个等号都没有？
 
 ```python
+import base64
+
 for s in [b"a", b"ab", b"abc"]:
     print(base64.b64encode(s))
 # b'YQ=='

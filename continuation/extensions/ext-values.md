@@ -33,7 +33,7 @@ AnotherCamera d{std::move(c)};   // copy
 
 我请问，我的析构函数执行了吗？`c` 还好端端地在这儿摆着呢，怎么构造 `d` 的时候就已经变卦了？
 
-## 你不写，和你写了叫他自己办，是两回事
+## `= default`，难道不就跟没写一样吗？
 
 第一台相机没声明过拷贝、移动和析构这些特殊成员函数。编译器给它隐式声明了移动构造函数。用 `a` 构造 `b` 时选中这一份，轮到构造 `b.film`，就拿 `a.film` 当右值用。胶卷说，`move`。
 
@@ -55,9 +55,11 @@ AnotherCamera(const AnotherCamera&);
 static_assert(std::is_move_constructible_v<AnotherCamera>);
 ```
 
-这句居然通过了。`is_move_constructible` 问的是，给我一个这种类型的右值，能不能构造出一个新对象？刚刚不是当着你的面构造出 `d` 了吗？至于构造的过程中究竟叫了哪一份函数，他没问。
+这句居然通过了。`is_move_constructible` 问的是，给我一个这种类型的右值，能不能构造出一个新对象？刚刚不是当着你的面构造出 `d` 了吗？至于究竟调用了哪一个构造函数，这个检查没问。
 
-你可以把胶卷的拷贝构造改成 `Film(const Film&) = delete;` 再试试。这回第一台照搬，第二台的拷贝构造也因为胶卷不能拷贝而被删除。刚刚还振振有词说自己能搬家的那台相机，终于搬不动了。
+把胶卷的拷贝构造改成 `Film(const Film&) = delete;` 再编译。这回有两处过不去。`AnotherCamera` 的拷贝构造因为胶卷不能拷贝而被删除，移动构造又没生成，所以构造 `d` 报错。刚才那个 `static_assert` 也跟着失败了。
+
+先别把胶卷改回去。只注释掉 `AnotherCamera` 里那行 `~AnotherCamera() = default;`，猜猜会怎样？编译又通过了，连着印两次 `move`。这回咱们可是连拷贝这条退路都堵死了。
 
 <!-- lab: 92_values -->
 

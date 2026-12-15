@@ -25,7 +25,7 @@ if (isKeyPressed(GLFW_KEY_SPACE)) {
 
 空格键刚松开？还没松开呢，出了右花括号，`jm` 就已经没了。下回播放，录像里只剩一堆指向已销毁对象的指针。
 
-存对象行不行？`std::vector<Message>` 也不行。老版 `Message` 里有个纯虚函数 `accept`，根本没法构造 `Message` 对象。就算给它随便写个函数体，按值拷贝成基类，派生类里那个起跳高度还有地方放吗？
+干脆用 `std::vector<Message>`，把 `jm` 本人拷进去？老版 `Message` 里有个纯虚函数 `accept`，根本没法构造 `Message` 对象。就算去掉 `= 0`，给 `accept` 写个空实现，按值拷贝成基类，派生类里那个起跳高度还有地方放吗？
 
 可以在创建消息时就用 `make_unique<JumpMessage>()`，把所有权一路移交给 `vector<unique_ptr<Message>>`。还想拷贝录像呢？又可以去复习前面讲过的 `clone` 了。
 
@@ -53,7 +53,7 @@ std::vector<Message> recording{
 std::cout << std::get<MoveMessage>(recording[1]).dx;
 ```
 
-下标 1 是第二条，跳跃。`get` 抛出 `std::bad_variant_access`。总不能先挨个 `if` 猜一遍吧？说好了用重载的。
+下标 1 是第二条，跳跃。`get` 抛出 `std::bad_variant_access`。把这句注释掉再往下试。要是早知道这一条是跳跃，当然可以写 `get<JumpMessage>`。可我正是因为不知道录了什么，才想把录像打印出来呀！
 
 ```cpp
 struct Print {
@@ -94,7 +94,11 @@ for (Message const& m : recording) {
 }
 ```
 
-`Play` 是每次新建的临时对象，那岂不是每走一步，人物就从原点重新出发？把 `Player&` 的 `&` 删了试试。先去掉两个 `operator()` 尾巴上的 `const`，否则连改副本都不让。现在每次都在改自己那一份，外面果然一直是 `0 0`。恢复引用，三条指令全改在同一个人身上，打印 `x=1 peak=3`。
+`Play{player}` 每次都新建一个临时对象，那岂不是每走一步，人物就从原点重新出发？
+
+看清楚，每次新建的是 `Play`。它的成员 `Player&` 始终引用循环外面那一个 `player`。第一条把 `x` 从 0 加到 2，第二条把 `peak` 设成 3，第三条接着从 2 减到 1。配套程序最后打印 `x=1 peak=3`。
+
+不信就把 `Player&` 的 `&` 删了。编译器先不答应了！这回 `player` 是 `Play` 自己的成员，`const` 成员函数里不能改它。再把 `Play` 里两个 `operator()` 尾巴上的 `const` 去掉，能跑了，打印 `x=0 peak=0`。每回刚改好副本，出了那一行，副本就跟着临时对象一起没了。
 
 <!-- lab: 71_visit -->
 
@@ -110,6 +114,8 @@ for (Message const& m : recording) {
 
 ```cpp
 struct Cart { int speed; std::uint64_t barcode; };
+std::array carts{Cart{10, 8001}, Cart{26, 8002}, Cart{19, 8003}};
+int result = 0;
 for (auto const& c : carts) {
     result += c.speed > 15;
 }
@@ -120,6 +126,7 @@ for (auto const& c : carts) {
 ```cpp
 std::array speeds{10, 26, 19};
 std::array<std::uint64_t, 3> barcodes{8001, 8002, 8003};
+result = 0;
 for (int v : speeds) {
     result += v > 15;
 }

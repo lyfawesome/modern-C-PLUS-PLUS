@@ -27,6 +27,7 @@ std::pmr::monotonic_buffer_resource pool{
 };
 std::pmr::vector<int> counts{&pool};
 counts.assign({4, 7});
+std::cout << "first=" << counts.front() << " size=" << counts.size() << '\n';
 ```
 
 `std::byte` 一格一个字节。`alignas` 让数组的起点有合适的对齐。`pool` 记下起点和字节数，收到申请，就在剩下的空间里找个符合对齐要求的位置，从那里切一块出去。
@@ -82,11 +83,15 @@ std::cout << loose.front().size();  // 8192
 ```cpp
 std::pmr::vector<std::pmr::string> tight{&pool};
 tight.emplace_back("abc");
-std::cout << (tight.front().get_allocator().resource() == &pool);  // 1
-tight.emplace_back(8192, 'x');  // 这次抛 bad_alloc
+std::cout << (tight.front().get_allocator().resource() == &pool) << '\n';  // 1
+try {
+    tight.emplace_back(8192, 'x');
+} catch (const std::bad_alloc&) {
+    std::cout << "rejected, first=" << tight.front() << '\n';
+}
 ```
 
-里面也换成 `pmr::string` 以后，外层分配器在构造元素时，能把分配器一并传进去。`emplace_back` 的参数还是原来两个，字符串却知道了那条规定。
+这回能看到 `rejected, first=abc`。长单词没放进去，头一个短单词还在。里面也换成 `pmr::string` 以后，外层分配器在构造元素时，能把分配器一并传进去。`emplace_back` 的参数还是原来两个，字符串却知道了那条规定。
 
 为什么第一回特地用八千多个字符？因为拿 `"abc"` 做实验，有些实现直接把三个字符放在字符串对象肚子里，压根没去申请内存。看它没去堆上分配，就宣布字符串听你的了，冤不冤？所以短串我们直接问它，`get_allocator().resource()` 是谁。
 
@@ -114,7 +119,7 @@ std::cout << (another.front().get_allocator().resource() == &pool);  // 1
 
 ## 第一行处理完了，`clear()` 一下？
 
-`clear()` 把单词析构了，`vector` 还留着容量。就算让整个容器析构，`monotonic_buffer_resource` 也不靠单独归还某一块来倒退分配位置。写成下面这样，处理到第二行，才真是从头开始。
+`clear()` 把单词析构了，`vector` 还留着容量。就算让整个容器析构，`monotonic_buffer_resource` 也不靠单独归还某一块来倒退分配位置。另开一次实验，保留 `storage` 和 `pool` 的定义，把 `loose`、`tight` 和那几份副本都换成下面这个循环。可别直接把循环接在它们后面，那几个容器还活着呢！
 
 ```cpp
 for (int line = 0; line < 2; ++line) {

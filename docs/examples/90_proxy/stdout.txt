@@ -1,3 +1,5 @@
 copies 1 1
 arrays 0 1
 now 0 saved 1
+auto 1
+local 1 array 0

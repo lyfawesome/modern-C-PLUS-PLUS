@@ -41,9 +41,17 @@ void log(Ticket ticket) {
 
 ## 同学，你问到形参的名字去了
 
-形参的名字就叫 `ticket`。无论给它传多少张月票，形参也不会改名叫 `monthly`。
+把刚才那个 `log` 换成下面这个版本。这里先用开头的 `Ticket` 定义，连 `name_of` 都不用写。
 
-先用普通 C++ 把问题说明白。这次用售票机约定的编号，单次票 1，周票 7，月票 30。
+```cpp
+void log(Ticket ticket) {
+    std::cout << std::meta::identifier_of(^^ticket) << '\n';
+}
+```
+
+在 `main` 里依次调用 `log(Ticket::single);` 和 `log(Ticket::weekly);`。两回问的都是同一个形参的名字，当然两回都是 `ticket`。传一张周票进来，形参也不会就此改名叫 `weekly`。
+
+另开一份源文件，先用普通 C++ 把问题说明白。这次用售票机约定的编号，单次票 1，周票 7，月票 30。
 
 ```cpp
 enum class Ticket { single = 1, weekly = 7, monthly = 30 };
@@ -58,7 +66,7 @@ std::string_view name_of(Ticket value) {
 
 这里有一半的事，在编译程序那天就已经知道了。总共有哪几个枚举项，各自叫什么，等于几。剩下一半等到售票机读出一个数，才知道哪句 `if` 能进去。
 
-想省事，该让编译器替我们把这几句 `if` 写出来。别让它猜明天顾客买什么票。
+想省事，该让编译器替我们把这几句 `if` 写出来。别让它猜明天顾客买什么票。保留上面的枚举，把 `name_of` 整个换掉。
 
 ```cpp
 std::string_view name_of(Ticket value) {
@@ -121,7 +129,7 @@ week_pass
 2 ?
 ```
 
-第一行还能认出 `week_pass`。到了第三行，明明也是这张票，怎么偏要叫 `weekly`？
+第一行还能认出 `week_pass`。第三行给的却只是一个整数 7，怎么偏要叫 `weekly`？把 `name_of(Ticket::week_pass)` 的结果也印出来试试。连名字都替它写好了，它居然还答 `weekly`。
 
 把刚才的循环在纸上再展开一次。
 

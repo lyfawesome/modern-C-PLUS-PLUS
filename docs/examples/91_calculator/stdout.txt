@@ -1,5 +1,11 @@
 9
+3
+18
 2
 0
 invalid operands
 unknown operator
+invalid operands
+invalid operands
+invalid operands
+invalid operands

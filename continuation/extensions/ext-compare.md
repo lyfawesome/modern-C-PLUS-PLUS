@@ -10,11 +10,23 @@ struct Departure {
 };
 ```
 
-先别动，排个序给我看看。
+先别动，排个序给我看看。两份时刻表都用下面这个函数打印，免得一会儿又怀疑是我把时和分印反了。
+
+```cpp
+void print(const auto& times) {
+    for (const auto time : times) {
+        std::cout << time.hour << ':' << (time.minute < 10 ? "0" : "")
+                  << time.minute << '\n';
+    }
+}
+```
+
+在 `main` 里先试第一份。
 
 ```cpp
 std::array times{Departure{10, 5}, Departure{9, 50}, Departure{10, 0}};
 std::ranges::sort(times);
+print(times);
 ```
 
 ```text
@@ -34,6 +46,7 @@ struct MinuteFirst {
 
 std::array other{MinuteFirst{5, 10}, MinuteFirst{50, 9}, MinuteFirst{0, 10}};
 std::ranges::sort(other);
+print(other);
 ```
 
 ```text
@@ -72,7 +85,9 @@ std::ranges::sort(other, {}, [](const MinuteFirst& t) {
 });
 ```
 
-第二个参数的 `{}` 让比较器照旧用默认的“小于”。第三个参数叫投影，告诉算法，比较前先把这两个对象各自变成什么。9 点 50 分得到 590，10 点整得到 600。你就是把两个成员搬到两个不同的基类里，只要这两句访问的意思没变，590 也大不过 600 去。
+第二个参数的 `{}` 让比较器照旧用默认的“小于”。第三个参数叫投影，告诉算法，比较前先把这两个对象各自变成什么。9 点 50 分得到 590，10 点整得到 600。再调一次 `print(other)`，九点五十总算回到第一行了。
+
+那么 `other[0] < other[1]` 总该成立了吧？还真不成立！刚才咱们只给这一次 `sort` 指定了比较的依据。你自己写 `<`，用的还是 `MinuteFirst` 那套规矩，先比 50 和 0。
 
 <!-- lab: 41_compare -->
 

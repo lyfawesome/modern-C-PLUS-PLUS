@@ -1,0 +1,4 @@
+lowest < 0: 1
+min > 0: 1
+above zero: 1
+warmest: -3

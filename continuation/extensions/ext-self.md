@@ -86,11 +86,15 @@ const std::string&& name() const && { return std::move(title); }
 
 四个函数做的事情这么像，有没有可能，把调用者当作一个万能引用传进来，让他自己推导呢？
 
-恭喜你，又发明了一遍开头那个 `this auto&& self`。来，挑第二行验算一次。`album` 是个只读左值，`decltype(self)` 推导成 `const Photo&`，`forward` 原样交还，只读照片里的 `title` 当然也只能读。最后带括号的 `return` 给出 `const std::string&`。四种结果都写成了 `static_assert`，你随便漏一个括号试试看。
+恭喜你，又发明了一遍开头那个 `this auto&& self`。来，挑第二行验算一次。`album` 是个只读左值，`decltype(self)` 是 `const Photo&`，`forward` 原样交还，只读照片里的 `title` 当然也只能读。最后带括号的 `return` 给出 `const std::string&`。
+
+第三行更有意思。换成 `std::move(photo).name()`，这回 `decltype(self)` 是 `Photo&&`。可函数里面直接写 `self`，这个有名字的表达式偏偏又是左值！把函数体改成 `return (self.title);` 试试。下面完整程序里检查 `name()` 的四条 `static_assert`，前两条照过，后两条全挂了，连准备扔掉的照片也只能交出左值引用。现在知道 `std::forward<decltype(self)>(self)` 那一大串在忙什么了吧？
+
+下面例子保留了两个版本。加括号的叫 `name`，最初没加括号的叫 `copy`。照原样跑一遍，你就能先后看到 `IMG_0001` 和 `moon`。
 
 <!-- lab: 92_self -->
 
-### 省了四份重载，能不能顺便帮我把照片保存一下？
+## 合并了四份重载，能不能顺便帮我把照片保存一下？
 
 ```cpp
 auto saved = Photo{"sun"}.name();
